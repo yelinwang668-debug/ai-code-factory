@@ -156,6 +156,32 @@ def _launch(
     return _supervisor(run_dir, concurrency).start(executable, task)
 
 
+def _ready_tasks(tasks: list[object], completed: set[str]) -> list[object]:
+    """Return tasks whose declared dependencies have completed."""
+    return [
+        task
+        for task in tasks
+        if set(getattr(task, "depends_on", ())) <= completed
+    ]
+
+
+def _write_runtime_prompt(
+    run_dir: str | Path,
+    task_id: str,
+    canonical_task: object,
+    worker: WorkerSpec,
+) -> None:
+    """Render the canonical task for the selected runtime before launch."""
+    from .transformers import transformer_for
+
+    task = _task(run_dir, task_id)
+    prompt = transformer_for(worker.runtime).transform(
+        canonical_task,
+        task.result_file,
+    )
+    task.task_file.write_text(prompt, encoding="utf-8")
+
+
 def _start(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     worker = next((item for item in config.workers if item.name == args.worker), None)
@@ -171,6 +197,7 @@ def _start(args: argparse.Namespace) -> int:
         worker.host,
         worker.model,
         command,
+        worker.capabilities,
     )
     supervisor = _supervisor(args.run_dir, config.execution.max_concurrency)
     record = supervisor.start(executable, task, timeout=args.timeout)
@@ -187,8 +214,17 @@ def _run(args: argparse.Namespace) -> int:
     plan = load_plan(plan_file)
     config = load_config(args.config)
     explicit = _assignments(args.assign)
-    assignments = assign_tasks(plan.tasks, config.workers, explicit)
-    missing = [task.id for task in plan.tasks if task.id not in assignments]
+    task_ids = {task.id for task in plan.tasks}
+    unknown = set(explicit) - task_ids
+    if unknown:
+        raise ValueError(f"unknown task in explicit assignment: {sorted(unknown)[0]}")
+    ready = _ready_tasks(plan.tasks, set())
+    assignments = assign_tasks(
+        ready,
+        config.workers,
+        {task.id: explicit[task.id] for task in ready if task.id in explicit},
+    )
+    missing = [task.id for task in ready if task.id not in assignments]
     if missing:
         raise ValueError(f"no available worker for task: {missing[0]}")
 
@@ -208,7 +244,7 @@ def _run(args: argparse.Namespace) -> int:
         base_commit=manifest["base_commit"],
         tasks={
             task.id: TaskState(
-                worker=assignments[task.id],
+                worker=assignments.get(task.id, explicit.get(task.id)),
                 status="prepared",
                 branch=by_id[task.id]["branch"],
             )
@@ -217,8 +253,14 @@ def _run(args: argparse.Namespace) -> int:
     )
     save_run_state(run_dir, state)
     workers = {worker.name: worker for worker in config.workers}
-    for task in plan.tasks:
+    for task in ready:
         task_state = state.tasks[task.id]
+        _write_runtime_prompt(
+            run_dir,
+            task.id,
+            task,
+            workers[assignments[task.id]],
+        )
         record = _launch(
             run_dir,
             task.id,
@@ -257,20 +299,39 @@ def _resume_one(run_dir: str | Path, config_path: str | Path) -> list[str]:
     save_run_state(root, state)
     if not restart:
         return []
+    completed = {
+        task_id
+        for task_id, task_state in state.tasks.items()
+        if task_state.status == "completed"
+    }
+    ready = _ready_tasks([tasks[task_id] for task_id in restart], completed)
+    ready_ids = {task.id for task in ready}
+    for task_id in restart:
+        if task_id not in ready_ids:
+            state.tasks[task_id].status = "prepared"
+    save_run_state(root, state)
+    if not ready:
+        return []
     assignments = assign_tasks(
-        [tasks[task_id] for task_id in restart],
+        ready,
         config.workers,
         {
             task_id: state.tasks[task_id].worker
-            for task_id in restart
+            for task_id in ready_ids
             if state.tasks[task_id].worker is not None
         },
     )
-    missing = [task_id for task_id in restart if task_id not in assignments]
+    missing = [task_id for task_id in ready_ids if task_id not in assignments]
     if missing:
         raise ValueError(f"no available worker for task: {missing[0]}")
     workers = {worker.name: worker for worker in config.workers}
-    for task_id in restart:
+    for task_id in [task.id for task in ready]:
+        _write_runtime_prompt(
+            root,
+            task_id,
+            tasks[task_id],
+            workers[assignments[task_id]],
+        )
         record = _launch(
             root,
             task_id,
@@ -284,7 +345,7 @@ def _resume_one(run_dir: str | Path, config_path: str | Path) -> list[str]:
         task_state.pid = record.pid  # type: ignore[attr-defined]
         task_state.last_event = record.started_at or ""  # type: ignore[attr-defined]
         save_run_state(root, state)
-    return restart
+    return [task.id for task in ready]
 
 
 def _resume(args: argparse.Namespace) -> int:

@@ -78,7 +78,24 @@ task split, wait for my worker-count confirmation, and then start coding.
   supervision, logs, recovery, integration, and verification.
 - A terminal `watch` view and a read-only Web Dashboard.
 
-## CLI quick start
+## v0.3 quick start
+
+```bash
+# Small task: create a one-worker plan
+aicf plan --fast --request "Fix the login button color"
+
+# Parallel work: validate Task v2, save the plan, and start workers
+aicf plan --parallel --request "Implement user login" \
+  --tasks tasks.json --output user-login.plan.json
+aicf run user-login.plan.json --config factory.yaml
+aicf watch --run-dir .ai-code-factory/runs/user-login
+
+# Resume only unfinished tasks with satisfied dependencies
+aicf resume --run-dir .ai-code-factory/runs/user-login \
+  --config factory.yaml
+```
+
+## v0.2-compatible commands
 
 Create `tasks.json`:
 
@@ -138,13 +155,16 @@ Use existing CLI logins, environment variables, and SSH keys. See
 
 ## Scope
 
-Version 0.2 handles task preparation, worktree isolation, runtime command
-adapters, local process supervision, SSH execution, status recovery, terminal
-visibility, and a read-only dashboard. It intentionally does not include quota
-scheduling or automatic conflict resolution.
+Version 0.3 adds Plan v1, Task/Result v2, fast/parallel modes, dependency and
+write-set validation, cross-agent prompt transformers, capability matching, and
+durable resumable run state to the v0.2 execution and visibility foundation.
+It intentionally does not include quota scheduling or automatic conflict
+resolution.
 
 See the real dogfooding report:
 [Building AI Code Factory with AI Code Factory](docs/case-study-v0.2-live-build.en.md).
+
+[Building v0.3 with v0.2](docs/case-study-v0.3-dogfooding.md).
 
 ## Contributing
 

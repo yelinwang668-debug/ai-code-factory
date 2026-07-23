@@ -76,7 +76,24 @@ ln -s "$(pwd)/skill/ai-code-factory" \
 - 仅依赖 Python 标准库的 `aicf` CLI，支持任务准备、进程守护、日志、恢复、集成和验证。
 - `aicf watch` 终端面板和只读 Web Dashboard。
 
-## 命令行快速使用
+## v0.3 快速使用
+
+```bash
+# 小任务：生成单员工计划
+aicf plan --fast --request "修复登录按钮颜色"
+
+# 可并行需求：验证 Task v2、保存计划并启动
+aicf plan --parallel --request "实现用户登录" \
+  --tasks tasks.json --output user-login.plan.json
+aicf run user-login.plan.json --config factory.yaml
+aicf watch --run-dir .ai-code-factory/runs/user-login
+
+# 中断后只恢复未完成且依赖已满足的任务
+aicf resume --run-dir .ai-code-factory/runs/user-login \
+  --config factory.yaml
+```
+
+## v0.2 兼容命令
 
 创建 `tasks.json`：
 
@@ -133,9 +150,11 @@ AI Code Factory 不要求把凭据写入任务文件或仓库。请使用 CLI �
 
 ## 当前范围
 
-v0.2 支持任务准备、worktree 隔离、Runtime 命令适配、本地进程守护、SSH 执行、重启恢复、终端可视化和只读 Dashboard。额度调度和自动冲突解决仍不属于当前范围。
+v0.3 在 v0.2 的任务准备、worktree 隔离、进程守护和 Dashboard 基础上，增加 Plan v1、Task/Result v2、fast/parallel 模式、写集与依赖校验、跨 Agent Prompt Transformer、能力匹配和可恢复 Run State。额度调度、自动冲突解决和密钥托管仍不属于当前范围。
 
 真实实战报告：[使用 AI Code Factory 开发 AI Code Factory](docs/case-study-v0.2-live-build.md)。
+
+v0.3 实战报告：[使用 v0.2 开发 v0.3](docs/case-study-v0.3-dogfooding.md)。
 
 ## 参与项目
 

@@ -37,6 +37,49 @@ def test_assignment_option_validation():
         cli._assignments(["api=one", "api=two"])
 
 
+def test_ready_tasks_respects_dependencies():
+    @dataclass
+    class Task:
+        id: str
+        depends_on: tuple[str, ...] = ()
+
+    tasks = [
+        Task("schema"),
+        Task("api", ("schema",)),
+        Task("ui", ("api",)),
+    ]
+    assert [task.id for task in cli._ready_tasks(tasks, set())] == ["schema"]
+    assert [task.id for task in cli._ready_tasks(tasks, {"schema"})] == [
+        "schema",
+        "api",
+    ]
+
+
+def test_write_runtime_prompt_uses_selected_transformer(tmp_path, monkeypatch):
+    task_file = tmp_path / "TASK.md"
+    result_file = tmp_path / "RESULT.json"
+    monkeypatch.setattr(
+        cli,
+        "_task",
+        lambda run_dir, task_id: types.SimpleNamespace(
+            task_file=task_file,
+            result_file=result_file,
+        ),
+    )
+    transformer = types.SimpleNamespace(
+        transform=lambda task, result: f"{task.id}:{result}"
+    )
+    module = types.ModuleType("ai_code_factory.transformers")
+    module.transformer_for = lambda runtime: transformer
+    monkeypatch.setitem(sys.modules, "ai_code_factory.transformers", module)
+    worker = types.SimpleNamespace(runtime="codex")
+    task = types.SimpleNamespace(id="api")
+
+    cli._write_runtime_prompt(tmp_path, "api", task, worker)
+
+    assert task_file.read_text() == f"api:{result_file}"
+
+
 def test_plan_uses_planning_api_for_fast_scaffold(tmp_path, monkeypatch, capsys):
     @dataclass
     class FakePlan:

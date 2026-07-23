@@ -22,7 +22,11 @@ description: 将已经讨论清楚的代码方案拆成可并行任务，创建�
 
 只在会改变实现方向时询问。其余细节采用最简单的合理默认值。
 
-## 2. 拆分代码任务
+## 2. 选择模式并拆分任务
+
+- 单一、小范围修改使用 `fast`，只分配一名员工。
+- 两个以上独立代码边界使用 `parallel`。
+- 启动前向用户展示模式、任务和员工数量并取得确认。
 
 按可独立提交的代码边界拆分，而不是固定 Research、Reviewer 等角色。每项任务必须包含：
 
@@ -36,19 +40,33 @@ description: 将已经讨论清楚的代码方案拆成可并行任务，创建�
 
 向用户给出简短分工并确认员工数量。默认员工数等于可独立任务数，上限取用户可用并发槽。
 
-## 3. 准备工作区
+保存并校验计划：
 
-安装项目后，从仓库根目录执行：
+```bash
+aicf plan --fast --request "<request>"
+aicf plan --parallel --request "<request>" \
+  --tasks <tasks.json> --output <plan.json>
+```
+
+## 3. 准备并启动
+
+优先从仓库根目录执行：
+
+```bash
+aicf run <plan.json> --config factory.yaml
+```
+
+命令会创建 worktree、任务文档和持久化 Run State，按 capability 匹配员工，并只启动依赖已满足的任务。把输出的 run 目录记下来。
+
+需要手动控制旧流程时使用：
 
 ```bash
 aicf prepare --repo "$PWD" --tasks /absolute/path/to/tasks.json
 ```
 
-脚本会在仓库同级的 `.ai-code-factory-worktrees/` 创建 worktree，并在仓库的 `.ai-code-factory/runs/<run-id>/` 创建任务和结果目录。把输出的 run 目录记下来。
-
 如果仓库存在未提交修改，不猜测归属。优先让用户先提交，或确保任务不会读取这些未提交修改。
 
-## 4. 启动员工
+### 手动启动员工
 
 读取 [references/runtimes.md](references/runtimes.md)，先用 `<runtime> --help` 核实当前 CLI 参数。每名员工的唯一初始指令是：
 
@@ -72,7 +90,7 @@ aicf start --run-dir <run-dir> --task <task-id> \
 2. 提交自己的代码。
 3. 将结果按模板写到任务指定的 `RESULT.json`。
 
-## 5. 等待与收集
+## 4. 等待、恢复与收集
 
 查看进程和实时终端面板：
 
@@ -94,9 +112,18 @@ aicf status --run-dir <run-dir>
 aicf collect --run-dir <run-dir>
 ```
 
+进程或主机中断后执行：
+
+```bash
+aicf resume --run-dir <run-dir> --config factory.yaml
+```
+
+只恢复未完成且依赖已经完成的任务，不重复启动已有有效
+`RESULT.json` 和 candidate commit 的任务。
+
 不要为了“上下文完整”复制员工的全部对话。主控只读取 `TASK.md`、`RESULT.json`、提交 diff 和验证结果。
 
-## 6. 集成与交付
+## 5. 集成与交付
 
 主控逐个检查候选提交的实际 diff，然后在集成分支执行 `git cherry-pick <candidate_commit>`。发生冲突时由主控解决；不要让员工共同编辑集成目录。
 
