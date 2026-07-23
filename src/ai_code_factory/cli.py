@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
+import re
 import sys
+import tempfile
 from collections import deque
 from pathlib import Path
 
@@ -18,6 +21,58 @@ from .executors import SSHExecutor
 from .supervisor import Supervisor
 from .ui.terminal import load_worker_records, render_table, watch
 from .web.dashboard import serve
+
+
+def _assignments(values: list[str]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for value in values:
+        task_id, separator, worker = value.partition("=")
+        if not separator or not task_id or not worker:
+            raise ValueError(f"invalid assignment (expected task=worker): {value}")
+        if task_id in result:
+            raise ValueError(f"duplicate assignment for task: {task_id}")
+        result[task_id] = worker
+    return result
+
+
+def _git_head(repo: Path) -> str:
+    from .coordinator import run_git
+
+    return run_git(repo, "rev-parse", "HEAD")
+
+
+def _plan_id(request: str) -> str:
+    words = re.findall(r"[A-Za-z0-9]+", request.lower())
+    return "-".join(words[:8]) or "fast-plan"
+
+
+def _plan(args: argparse.Namespace) -> int:
+    from .planning import Plan, read_tasks, save_plan, scaffold_fast_plan, validate_plan
+
+    repo = Path.cwd().resolve()
+    base_commit = _git_head(repo)
+    if args.tasks is None:
+        if args.parallel:
+            raise ValueError("--parallel requires --tasks")
+        plan = scaffold_fast_plan(args.request, base_commit)
+    else:
+        tasks = read_tasks(args.tasks)
+        mode = "fast" if args.fast else "parallel" if args.parallel else (
+            "fast" if len(tasks) == 1 else "parallel"
+        )
+        plan = Plan(
+            plan_id=_plan_id(args.request),
+            request=args.request,
+            mode=mode,
+            base_commit=base_commit,
+            tasks=tasks,
+            created_at=dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z"),
+        )
+        validate_plan(plan)
+    output = Path(args.output or f"{plan.plan_id}.plan.json")
+    save_plan(plan, output)
+    print(output.resolve())
+    return 0
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -79,6 +134,28 @@ def _task(run_dir: str | Path, task_id: str) -> TaskSpec:
     )
 
 
+def _launch(
+    run_dir: str | Path,
+    task_id: str,
+    worker: WorkerSpec,
+    *,
+    concurrency: int,
+) -> object:
+    task = _task(run_dir, task_id)
+    command = adapter_for(worker.runtime).build_command(worker, task)
+    if worker.host != "local":
+        command = SSHExecutor(worker.host).command(command, cwd=task.worktree)
+    executable = WorkerSpec(
+        worker.name,
+        worker.runtime,
+        worker.host,
+        worker.model,
+        command,
+        worker.capabilities,
+    )
+    return _supervisor(run_dir, concurrency).start(executable, task)
+
+
 def _start(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     worker = next((item for item in config.workers if item.name == args.worker), None)
@@ -98,6 +175,127 @@ def _start(args: argparse.Namespace) -> int:
     supervisor = _supervisor(args.run_dir, config.execution.max_concurrency)
     record = supervisor.start(executable, task, timeout=args.timeout)
     print(json.dumps(record.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    from .assignment import assign_tasks
+    from .planning import load_plan, write_tasks
+    from .recovery import RunState, TaskState, save_run_state
+
+    plan_file = Path(args.plan_file).resolve()
+    plan = load_plan(plan_file)
+    config = load_config(args.config)
+    explicit = _assignments(args.assign)
+    assignments = assign_tasks(plan.tasks, config.workers, explicit)
+    missing = [task.id for task in plan.tasks if task.id not in assignments]
+    if missing:
+        raise ValueError(f"no available worker for task: {missing[0]}")
+
+    with tempfile.NamedTemporaryFile(suffix=".json") as stream:
+        write_tasks(plan.tasks, stream.name)
+        run_dir = prepare(
+            config.project.repo,
+            stream.name,
+            run_id=plan.plan_id,
+            base=plan.base_commit,
+        )
+    manifest = read_manifest(run_dir)
+    by_id = {item["id"]: item for item in manifest["tasks"]}
+    state = RunState(
+        run_id=manifest["run_id"],
+        plan_file=str(plan_file),
+        base_commit=manifest["base_commit"],
+        tasks={
+            task.id: TaskState(
+                worker=assignments[task.id],
+                status="prepared",
+                branch=by_id[task.id]["branch"],
+            )
+            for task in plan.tasks
+        },
+    )
+    save_run_state(run_dir, state)
+    workers = {worker.name: worker for worker in config.workers}
+    for task in plan.tasks:
+        task_state = state.tasks[task.id]
+        record = _launch(
+            run_dir,
+            task.id,
+            workers[assignments[task.id]],
+            concurrency=config.execution.max_concurrency,
+        )
+        task_state.status = "running"
+        task_state.attempt += 1
+        task_state.pid = record.pid  # type: ignore[attr-defined]
+        task_state.last_event = record.started_at or ""  # type: ignore[attr-defined]
+        save_run_state(run_dir, state)
+    print(Path(run_dir).resolve())
+    return 0
+
+
+def _resume_one(run_dir: str | Path, config_path: str | Path) -> list[str]:
+    from .assignment import assign_tasks
+    from .planning import load_plan
+    from .recovery import load_run_state, reconcile_run, save_run_state
+
+    root = Path(run_dir).resolve()
+    state = load_run_state(root)
+    manifest = read_manifest(root)
+    config = load_config(config_path)
+    plan = load_plan(state.plan_file)
+    tasks = {task.id: task for task in plan.tasks}
+    result_files = {
+        item["id"]: item["result_file"] for item in manifest["tasks"]
+    }
+    restart = reconcile_run(
+        state,
+        root,
+        manifest["repo"],
+        result_files=result_files,
+    )
+    save_run_state(root, state)
+    if not restart:
+        return []
+    assignments = assign_tasks(
+        [tasks[task_id] for task_id in restart],
+        config.workers,
+        {
+            task_id: state.tasks[task_id].worker
+            for task_id in restart
+            if state.tasks[task_id].worker is not None
+        },
+    )
+    missing = [task_id for task_id in restart if task_id not in assignments]
+    if missing:
+        raise ValueError(f"no available worker for task: {missing[0]}")
+    workers = {worker.name: worker for worker in config.workers}
+    for task_id in restart:
+        record = _launch(
+            root,
+            task_id,
+            workers[assignments[task_id]],
+            concurrency=config.execution.max_concurrency,
+        )
+        task_state = state.tasks[task_id]
+        task_state.worker = assignments[task_id]
+        task_state.status = "running"
+        task_state.attempt += 1
+        task_state.pid = record.pid  # type: ignore[attr-defined]
+        task_state.last_event = record.started_at or ""  # type: ignore[attr-defined]
+        save_run_state(root, state)
+    return restart
+
+
+def _resume(args: argparse.Namespace) -> int:
+    if args.all:
+        root = Path(args.root).resolve()
+        run_dirs = sorted(path.parent for path in root.glob("*/state.json"))
+    else:
+        run_dirs = [Path(args.run_dir).resolve()]
+    for run_dir in run_dirs:
+        restarted = _resume_one(run_dir, args.config)
+        print(f"{run_dir}: {', '.join(restarted) if restarted else 'nothing to restart'}")
     return 0
 
 
@@ -179,6 +377,26 @@ def parser() -> argparse.ArgumentParser:
     diagnose = commands.add_parser("doctor", help="check configuration and local tools")
     diagnose.add_argument("--config", default="factory.yaml")
     diagnose.set_defaults(func=_doctor)
+    planning = commands.add_parser("plan", help="create and validate a saved plan")
+    mode = planning.add_mutually_exclusive_group()
+    mode.add_argument("--fast", action="store_true")
+    mode.add_argument("--parallel", action="store_true")
+    planning.add_argument("--request", required=True)
+    planning.add_argument("--tasks")
+    planning.add_argument("--output")
+    planning.set_defaults(func=_plan)
+    run = commands.add_parser("run", help="prepare and start all tasks in a saved plan")
+    run.add_argument("plan_file")
+    run.add_argument("--config", default="factory.yaml")
+    run.add_argument("--assign", action="append", default=[])
+    run.set_defaults(func=_run)
+    resume = commands.add_parser("resume", help="restart unfinished tasks")
+    resume_target = resume.add_mutually_exclusive_group(required=True)
+    resume_target.add_argument("--run-dir")
+    resume_target.add_argument("--all", action="store_true")
+    resume.add_argument("--root", default=".ai-code-factory/runs")
+    resume.add_argument("--config", default="factory.yaml")
+    resume.set_defaults(func=_resume)
     make = commands.add_parser("prepare", help="create worktrees and task documents")
     make.add_argument("--repo")
     make.add_argument("--tasks")

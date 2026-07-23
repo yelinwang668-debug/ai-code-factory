@@ -19,6 +19,9 @@ workers:
   - name: codex-local
     runtime: codex
     model: gpt-5
+    capabilities:
+      - python
+      - backend
     api_key_env: CODEX_API_KEY
 """,
         encoding="utf-8",
@@ -28,6 +31,17 @@ workers:
     assert config.project.verify == ("pytest -q",)
     assert config.execution.max_concurrency == 2
     assert config.workers[0].name == "codex-local"
+    assert config.workers[0].capabilities == ("python", "backend")
+
+
+def test_worker_capabilities_default_empty_for_old_configs(tmp_path):
+    path = tmp_path / "factory.yaml"
+    path.write_text(
+        "project:\n  repo: .\nworkers:\n"
+        "  - name: codex-local\n    runtime: codex\n",
+        encoding="utf-8",
+    )
+    assert load_config(path).workers[0].capabilities == ()
 
 
 def test_load_json_and_reject_secret(tmp_path):

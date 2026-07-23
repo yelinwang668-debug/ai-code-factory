@@ -26,6 +26,7 @@ class WorkerSpec:
     host: str = "local"
     model: str | None = None
     command: tuple[str, ...] = ()
+    capabilities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

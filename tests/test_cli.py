@@ -6,7 +6,16 @@ from ai_code_factory.cli import main, parser
 
 
 def test_parser_has_all_commands():
-    for command in ("init", "doctor", "prepare", "status", "collect"):
+    for command in (
+        "init",
+        "doctor",
+        "plan",
+        "run",
+        "resume",
+        "prepare",
+        "status",
+        "collect",
+    ):
         with pytest.raises(SystemExit) as exit_info:
             parser().parse_args([command, "--help"])
         assert exit_info.value.code == 0

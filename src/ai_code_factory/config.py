@@ -198,7 +198,10 @@ def parse_config(data: dict[str, Any], *, base_dir: Path = Path(".")) -> Factory
         if model is not None and not isinstance(model, str):
             raise ValueError(f"workers[{index}].model must be a string")
         command = _string_list(item.get("command", []), f"workers[{index}].command")
-        workers.append(WorkerSpec(name, runtime, host, model, command))
+        capabilities = _string_list(
+            item.get("capabilities", []), f"workers[{index}].capabilities"
+        )
+        workers.append(WorkerSpec(name, runtime, host, model, command, capabilities))
         names.add(name)
     return FactoryConfig(
         ProjectConfig(repo.resolve(), verify),
