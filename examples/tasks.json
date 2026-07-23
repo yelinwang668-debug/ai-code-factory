@@ -1,0 +1,16 @@
+[
+  {
+    "id": "backend",
+    "title": "实现后端接口",
+    "instructions": "按照已确认方案实现后端接口，复用现有 service。",
+    "write_paths": ["src/api/", "tests/api/"],
+    "verify": ["pytest -q tests/api"]
+  },
+  {
+    "id": "frontend",
+    "title": "实现前端页面",
+    "instructions": "按照已确认方案实现页面，并连接现有 API。",
+    "write_paths": ["src/web/", "tests/web/"],
+    "verify": ["npm test -- --run"]
+  }
+]

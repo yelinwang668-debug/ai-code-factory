@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Code Factory"
+  short_description: "将明确方案拆分给多个 AI 员工并行完成可运行代码交付"
+  default_prompt: "Use $ai-code-factory to split this coding plan across AI workers and deliver a runnable integrated result."

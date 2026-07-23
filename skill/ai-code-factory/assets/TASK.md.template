@@ -1,0 +1,25 @@
+# {{title}}
+
+- Task ID: `{{task_id}}`
+- Branch: `{{branch}}`
+- Worktree: `{{worktree}}`
+- Result file: `{{result_file}}`
+
+## 目标
+
+{{instructions}}
+
+## 允许写入
+
+{{write_paths}}
+
+## 最小验证
+
+{{verify}}
+
+## 完成条件
+
+1. 完成目标范围内的代码。
+2. 执行最小验证。
+3. 提交代码，并将完整 commit SHA 写入 Result file。
+4. 按 `references/task-format.md` 的 `RESULT.json` 格式报告结果。
