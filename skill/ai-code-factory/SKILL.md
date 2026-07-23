@@ -99,7 +99,14 @@ aicf workers --run-dir <run-dir>
 aicf watch --run-dir <run-dir>
 ```
 
-需要浏览器观察时启动只读 Dashboard：
+Ubuntu 有图形桌面时优先打开原生监控窗口：
+
+```bash
+aicf monitor --run-dir <run-dir> --detach
+```
+
+它默认只读并保持单实例。只有用户明确要求从窗口停止、重试或恢复员工时，
+才添加 `--control`。需要跨机器浏览器观察时再启动只读 Dashboard：
 
 ```bash
 aicf dashboard --run-dir <run-dir>

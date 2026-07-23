@@ -76,7 +76,7 @@ task split, wait for my worker-count confirmation, and then start coding.
 - Runtime guidance for Codex CLI, Claude Code, API models, and SSH workers.
 - A standard-library-only `aicf` CLI with task preparation, process
   supervision, logs, recovery, integration, and verification.
-- A terminal `watch` view and a read-only Web Dashboard.
+- A terminal `watch` view, native desktop monitor, and read-only Web Dashboard.
 
 ## v0.3 quick start
 
@@ -93,6 +93,10 @@ aicf watch --run-dir .ai-code-factory/runs/user-login
 # Resume only unfinished tasks with satisfied dependencies
 aicf resume --run-dir .ai-code-factory/runs/user-login \
   --config factory.yaml
+
+# Open the native Ubuntu desktop window (no browser)
+aicf monitor --run-dir .ai-code-factory/runs/user-login
+aicf monitor --run-dir .ai-code-factory/runs/user-login --detach
 ```
 
 ## v0.2-compatible commands
@@ -139,6 +143,18 @@ aicf watch --run-dir <run-dir>
 aicf logs --run-dir <run-dir> --worker codex-local
 aicf dashboard --run-dir <run-dir>
 ```
+
+Prefer the native desktop monitor on the worker:
+
+```bash
+aicf monitor --run-dir <run-dir>
+aicf monitor --repo /path/to/project
+# Read-only by default; opt into worker controls explicitly.
+aicf monitor --run-dir <run-dir> --control
+```
+
+Install `python3-tk` if Tkinter is missing on Ubuntu. The browser dashboard
+remains available for remote viewing over SSH port forwarding.
 
 The dashboard binds to `127.0.0.1:8787` by default. Use SSH port forwarding
 when viewing a remote worker:

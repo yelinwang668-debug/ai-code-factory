@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import FrozenInstanceError
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +12,7 @@ from ai_code_factory.monitor import (
     TaskSnapshot,
     discover_projects,
     read_events,
+    pid_is_alive,
     snapshot_run,
     tail_log,
 )
@@ -117,3 +119,10 @@ def test_live_worker_and_event_supply_activity(tmp_path: Path) -> None:
         now=datetime(2026, 7, 23, 12, 31, tzinfo=timezone.utc),
     ).tasks[0]
     assert (task.status, task.phase, task.message) == ("running", "implementing", "editing")
+
+
+def test_monitor_pid_permission_error_needs_proc_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(os, "kill", lambda *_args: (_ for _ in ()).throw(PermissionError()))
+    assert not pid_is_alive(999_999_999)

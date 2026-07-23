@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from ai_code_factory.recovery import (
     reconcile_run,
     save_run_state,
 )
+from ai_code_factory.recovery import pid_is_alive
 
 
 def test_atomic_round_trip_and_derived_status(tmp_path: Path) -> None:
@@ -94,3 +96,7 @@ def test_reconcile_never_launches_and_restarts_pending(tmp_path: Path) -> None:
     assert reconcile_run(state, tmp_path, tmp_path) == ["next"]
     assert state.tasks["next"].status == "interrupted"
 
+
+def test_pid_permission_error_needs_proc_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "kill", lambda *_args: (_ for _ in ()).throw(PermissionError()))
+    assert not pid_is_alive(999_999_999)

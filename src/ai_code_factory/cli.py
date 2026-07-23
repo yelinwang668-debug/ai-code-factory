@@ -509,7 +509,7 @@ def _monitor(args: argparse.Namespace) -> int:
         return 0
 
     from .monitor.actions import MonitorActions
-    from .monitor.app import run as run_app
+    from .monitor.app import run_monitor
 
     launcher.check_environment()
     actions = MonitorActions(
@@ -523,7 +523,7 @@ def _monitor(args: argparse.Namespace) -> int:
     if not instance.acquire():
         return 0
     try:
-        run_app(
+        run_monitor(
             lambda: _monitor_provider(repo, run_dir),
             actions,
             control=args.control,

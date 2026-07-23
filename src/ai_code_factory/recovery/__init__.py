@@ -177,7 +177,9 @@ def pid_is_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        # PID namespaces may make kill(2) report EPERM for a host PID which is
+        # not visible to this worker.  Do not treat that as proof of life.
+        return Path(f"/proc/{pid}/stat").is_file()
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
         return stat.rsplit(")", 1)[1].split()[0] != "Z"

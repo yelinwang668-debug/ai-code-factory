@@ -74,7 +74,7 @@ ln -s "$(pwd)/skill/ai-code-factory" \
 - 稳定的 `TASK.md` 与 `RESULT.json` 协议。
 - Codex CLI、Claude Code、API 模型及 SSH Worker 使用说明。
 - 仅依赖 Python 标准库的 `aicf` CLI，支持任务准备、进程守护、日志、恢复、集成和验证。
-- `aicf watch` 终端面板和只读 Web Dashboard。
+- `aicf watch` 终端面板、原生桌面监控窗口和只读 Web Dashboard。
 
 ## v0.3 快速使用
 
@@ -91,6 +91,11 @@ aicf watch --run-dir .ai-code-factory/runs/user-login
 # 中断后只恢复未完成且依赖已满足的任务
 aicf resume --run-dir .ai-code-factory/runs/user-login \
   --config factory.yaml
+
+# Ubuntu 桌面直接打开原生窗口（无需浏览器）
+aicf monitor --run-dir .ai-code-factory/runs/user-login
+# 后台启动；再次执行会唤醒现有单实例
+aicf monitor --run-dir .ai-code-factory/runs/user-login --detach
 ```
 
 ## v0.2 兼容命令
@@ -137,6 +142,18 @@ aicf watch --run-dir <run-dir>
 aicf logs --run-dir <run-dir> --worker codex-local
 aicf dashboard --run-dir <run-dir>
 ```
+
+优先使用原生桌面窗口：
+
+```bash
+aicf monitor --run-dir <run-dir>
+aicf monitor --repo /path/to/project
+# 默认只读；确实需要停止、重试或恢复员工时才启用控制
+aicf monitor --run-dir <run-dir> --control
+```
+
+若系统缺少 Tkinter，在 Ubuntu 安装 `python3-tk`。浏览器 Dashboard
+继续保留，用于 Windows/macOS 通过 SSH 端口转发远程观察。
 
 Dashboard 默认监听 `127.0.0.1:8787`。观察远程 Ubuntu Worker 时使用 SSH 端口转发：
 
