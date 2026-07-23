@@ -75,6 +75,38 @@ def test_detach_uses_no_shell_and_new_session(tmp_path):
     assert seen["stderr"] == subprocess.STDOUT
 
 
+def test_terminal_monitor_prefers_ptyxis_and_uses_no_shell(tmp_path):
+    seen = {}
+
+    def fake_popen(argv, **kwargs):
+        seen.update(argv=argv, **kwargs)
+        return object()
+
+    launcher.launch_terminal_monitor(
+        tmp_path,
+        executable="/usr/bin/python3",
+        which=lambda name: "/usr/bin/ptyxis" if name == "ptyxis" else None,
+        popen=fake_popen,
+    )
+    assert seen["argv"][:6] == [
+        "/usr/bin/ptyxis",
+        "--new-window",
+        "--maximize",
+        "--title",
+        "AI Code Factory",
+        "--",
+    ]
+    assert seen["argv"][-6:] == [
+        "/usr/bin/python3",
+        "-m",
+        "ai_code_factory.cli",
+        "watch",
+        "--run-dir",
+        str(tmp_path.resolve()),
+    ]
+    assert seen["start_new_session"] is True
+
+
 @pytest.mark.parametrize(
     ("environment", "message"),
     [

@@ -45,5 +45,10 @@
 }
 ```
 
+完成后运行 `aicf status --run-dir <run-dir>`。该命令严格校验 Result v2：
+`schema_version` 必须是整数 `2`（不能是字符串 `"2"`）；字段不可缺失；
+`completed` 必须提供非空 `candidate_commit`。无效结果显示为 `invalid`，
+不会进入集成。
+
 `status` 使用 `completed`、`failed` 或 `blocked`。被阻塞时
 `candidate_commit` 可为空，并在 `risks` 中写明阻塞原因。

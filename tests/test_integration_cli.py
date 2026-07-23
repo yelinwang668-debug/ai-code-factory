@@ -12,7 +12,16 @@ from ai_code_factory.integration import candidate_commits, verify
 def test_candidate_commits_requires_completed_results(tmp_path: Path) -> None:
     result = tmp_path / "RESULT.json"
     result.write_text(
-        json.dumps({"status": "completed", "candidate_commit": "abc"}),
+        json.dumps({
+            "schema_version": 2,
+            "task_id": "one",
+            "status": "completed",
+            "summary": "done",
+            "candidate_commit": "abc",
+            "changed_files": [],
+            "verification": [],
+            "risks": [],
+        }),
         encoding="utf-8",
     )
     (tmp_path / "manifest.json").write_text(

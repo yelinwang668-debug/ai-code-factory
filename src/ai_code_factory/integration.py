@@ -8,6 +8,8 @@ import subprocess
 from pathlib import Path
 from typing import Iterable
 
+from .coordinator import validate_result
+
 
 def candidate_commits(run_dir: str | Path) -> list[str]:
     root = Path(run_dir).resolve()
@@ -15,7 +17,10 @@ def candidate_commits(run_dir: str | Path) -> list[str]:
     commits: list[str] = []
     for task in manifest["tasks"]:
         result_path = Path(task["result_file"])
-        result = json.loads(result_path.read_text(encoding="utf-8"))
+        result = validate_result(
+            json.loads(result_path.read_text(encoding="utf-8")),
+            task["id"],
+        )
         if result.get("status") != "completed" or not result.get("candidate_commit"):
             raise ValueError(f"task {task['id']} has no completed candidate")
         commits.append(str(result["candidate_commit"]))

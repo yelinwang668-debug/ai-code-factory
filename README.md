@@ -94,7 +94,9 @@ aicf watch --run-dir .ai-code-factory/runs/user-login
 aicf resume --run-dir .ai-code-factory/runs/user-login \
   --config factory.yaml
 
-# Open the native Ubuntu desktop window (no browser)
+# Open a visible terminal progress window (no browser)
+aicf monitor --run-dir .ai-code-factory/runs/user-login --terminal
+# Optional native Tk window
 aicf monitor --run-dir .ai-code-factory/runs/user-login
 aicf monitor --run-dir .ai-code-factory/runs/user-login --detach
 ```
@@ -144,7 +146,13 @@ aicf logs --run-dir <run-dir> --worker codex-local
 aicf dashboard --run-dir <run-dir>
 ```
 
-Prefer the native desktop monitor on the worker:
+Prefer the visible terminal monitor on the worker:
+
+```bash
+aicf monitor --run-dir <run-dir> --terminal
+```
+
+Use the native Tk window when desired:
 
 ```bash
 aicf monitor --run-dir <run-dir>
@@ -153,7 +161,10 @@ aicf monitor --repo /path/to/project
 aicf monitor --run-dir <run-dir> --control
 ```
 
-Install `python3-tk` if Tkinter is missing on Ubuntu. The browser dashboard
+Local CLI workers use systemd transient units by default, so they survive the
+master command. Result v2 is validated strictly by status/collect/integrate,
+and runtime state is hidden through the repository-local Git exclude. Install
+`python3-tk` if Tkinter is missing on Ubuntu. The browser dashboard
 remains available for remote viewing over SSH port forwarding.
 
 The dashboard binds to `127.0.0.1:8787` by default. Use SSH port forwarding
@@ -171,8 +182,9 @@ Use existing CLI logins, environment variables, and SSH keys. See
 
 ## Scope
 
-Version 0.3 adds Plan v1, Task/Result v2, fast/parallel modes, dependency and
-write-set validation, cross-agent prompt transformers, capability matching, and
+Version 0.3.2 adds durable systemd workers, strict Result v2 validation, a
+visible terminal monitor, and reliable single-instance window activation to
+Plan v1, Task/Result v2, dependency validation, prompt transformers, and
 durable resumable run state to the v0.2 execution and visibility foundation.
 It intentionally does not include quota scheduling or automatic conflict
 resolution.
@@ -181,6 +193,8 @@ See the real dogfooding report:
 [Building AI Code Factory with AI Code Factory](docs/case-study-v0.2-live-build.en.md).
 
 [Building v0.3 with v0.2](docs/case-study-v0.3-dogfooding.md).
+
+[Hardening v0.3.2 through a real M1–M3 audit](docs/case-study-v0.3.2-audit-hardening.md).
 
 ## Contributing
 

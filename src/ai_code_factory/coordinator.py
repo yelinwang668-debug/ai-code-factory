@@ -53,6 +53,62 @@ def run_git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def ensure_local_exclude(repo: Path) -> Path:
+    """Keep factory runtime state out of project status without editing .gitignore."""
+    relative = run_git(repo, "rev-parse", "--git-path", "info/exclude")
+    target = Path(relative)
+    if not target.is_absolute():
+        target = repo / target
+    target = target.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    content = target.read_text(encoding="utf-8") if target.exists() else ""
+    rule = ".ai-code-factory/"
+    if rule not in {line.strip() for line in content.splitlines()}:
+        prefix = "" if not content or content.endswith("\n") else "\n"
+        target.write_text(f"{content}{prefix}{rule}\n", encoding="utf-8")
+    return target
+
+
+def validate_result(value: Any, task_id: str) -> dict[str, Any]:
+    """Validate the complete Result v2 contract without coercing field types."""
+    if not isinstance(value, dict):
+        raise ValueError("result must be an object")
+    required = {
+        "schema_version",
+        "task_id",
+        "status",
+        "summary",
+        "candidate_commit",
+        "changed_files",
+        "verification",
+        "risks",
+    }
+    missing = required - set(value)
+    if missing:
+        raise ValueError(f"missing result field: {sorted(missing)[0]}")
+    if type(value["schema_version"]) is not int or value["schema_version"] != 2:
+        raise ValueError("result.schema_version must be integer 2")
+    if value["task_id"] != task_id:
+        raise ValueError(f"result.task_id must be {task_id!r}")
+    if value["status"] not in {"completed", "failed", "blocked"}:
+        raise ValueError("result.status must be completed, failed, or blocked")
+    for field in ("summary", "candidate_commit"):
+        if not isinstance(value[field], str):
+            raise ValueError(f"result.{field} must be a string")
+    for field in ("changed_files", "risks"):
+        if not isinstance(value[field], list) or not all(
+            isinstance(item, str) for item in value[field]
+        ):
+            raise ValueError(f"result.{field} must be a string array")
+    if not isinstance(value["verification"], list) or not all(
+        isinstance(item, dict) for item in value["verification"]
+    ):
+        raise ValueError("result.verification must be an object array")
+    if value["status"] == "completed" and not value["candidate_commit"]:
+        raise ValueError("completed result requires candidate_commit")
+    return value
+
+
 def load_tasks(path: str | Path) -> list[dict[str, Any]]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, list) or not data:
@@ -95,6 +151,7 @@ def prepare(
     except RuntimeError as exc:
         raise ValueError(f"not a Git repository: {repo_path}") from exc
     tasks = load_tasks(tasks_path)
+    ensure_local_exclude(repo_path)
     run_id = run_id or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     if not ID_RE.fullmatch(run_id):
         raise ValueError("run id may only contain letters, numbers, dot, underscore, hyphen")
@@ -165,13 +222,13 @@ def task_status(task: dict[str, Any]) -> dict[str, Any]:
     if result_path.exists():
         try:
             result = json.loads(result_path.read_text(encoding="utf-8"))
-            if not isinstance(result, dict):
-                raise ValueError
+            result = validate_result(result, task["id"])
             status = str(result.get("status", "invalid"))
             candidate = str(result.get("candidate_commit") or "")
             summary = str(result.get("summary") or "")
-        except (json.JSONDecodeError, OSError, ValueError):
+        except (json.JSONDecodeError, OSError, ValueError) as exc:
             status = "invalid"
+            summary = str(exc)
     return {
         "id": task["id"],
         "status": status,

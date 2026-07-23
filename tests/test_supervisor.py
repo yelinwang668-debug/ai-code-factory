@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -117,3 +118,36 @@ def test_stop_can_leave_process_after_term_when_kill_disabled(tmp_path: Path) ->
     assert "still running" in unchanged.message
     os.killpg(record.pid, signal.SIGKILL)
     supervisor.wait("stubborn")
+
+
+def test_persistent_worker_uses_systemd_transient_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if command[:3] == ["systemctl", "--user", "show-environment"]:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if command[0] == "systemd-run":
+            return subprocess.CompletedProcess(command, 0, "Running as unit", "")
+        return subprocess.CompletedProcess(command, 0, "4242\n", "")
+
+    monkeypatch.setattr(
+        "ai_code_factory.supervisor.local.shutil.which",
+        lambda _: "/bin/systemd-run",
+    )
+    monkeypatch.setattr(
+        "ai_code_factory.supervisor.local.subprocess.run",
+        fake_run,
+    )
+    supervisor = Supervisor(tmp_path / "state", persistent=True)
+    durable = worker("durable")
+    record = supervisor.start(durable, task(tmp_path))
+
+    assert record.pid == 4242
+    assert record.status == "running"
+    assert "systemd transient" in record.message
+    assert calls[1][0][0:2] == ["systemd-run", "--user"]
+    assert "--collect" in calls[1][0]
+    assert calls[1][0][-len(durable.command):] == list(durable.command)

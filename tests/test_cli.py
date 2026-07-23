@@ -41,5 +41,14 @@ def test_status_exit_codes(tmp_path, capsys):
     }
     (run / "manifest.json").write_text(json.dumps(manifest))
     assert main(["status", "--run-dir", str(run)]) == 1
-    result.write_text(json.dumps({"status": "completed"}))
+    result.write_text(json.dumps({
+        "schema_version": 2,
+        "task_id": "one",
+        "status": "completed",
+        "summary": "done",
+        "candidate_commit": "abc",
+        "changed_files": [],
+        "verification": [],
+        "risks": [],
+    }))
     assert main(["status", "--run-dir", str(run)]) == 0

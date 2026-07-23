@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
+import shutil
 import subprocess
 import threading
 import time
@@ -39,7 +41,7 @@ def _pid_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        return Path(f"/proc/{pid}/stat").is_file()
     # kill(pid, 0) also succeeds for zombies.  They no longer execute and
     # therefore must not occupy a concurrency slot after reconciliation.
     try:
@@ -65,6 +67,7 @@ class Supervisor:
         *,
         max_concurrency: int = 1,
         state_file: str | Path | None = None,
+        persistent: bool = False,
     ) -> None:
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
@@ -81,6 +84,7 @@ class Supervisor:
         )
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self.max_concurrency = max_concurrency
+        self.persistent = persistent
         self._lock = threading.RLock()
         self._records: dict[str, WorkerRecord] = {}
         self._processes: dict[str, subprocess.Popen[bytes]] = {}
@@ -200,6 +204,21 @@ class Supervisor:
             self._timeouts[worker.name] = timeout
             self._save()
 
+            if self.persistent and self._systemd_available():
+                try:
+                    pid = self._start_systemd(worker, task, log_file)
+                except BaseException as error:
+                    record.status = "failed"
+                    record.finished_at = _now()
+                    record.message = f"failed to start persistent worker: {error}"
+                    self._save()
+                    raise
+                record.pid = pid
+                record.status = "running"
+                record.message = "running under a systemd transient unit"
+                self._save()
+                return WorkerRecord.from_dict(record.to_dict())
+
             log_stream = log_file.open("ab", buffering=0)
             try:
                 process = subprocess.Popen(
@@ -222,6 +241,63 @@ class Supervisor:
             self._logs[worker.name] = log_stream
             self._save()
             return WorkerRecord.from_dict(record.to_dict())
+
+    @staticmethod
+    def _systemd_available() -> bool:
+        if not shutil.which("systemd-run"):
+            return False
+        result = subprocess.run(
+            ["systemctl", "--user", "show-environment"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return result.returncode == 0
+
+    def _start_systemd(
+        self,
+        worker: WorkerSpec,
+        task: TaskSpec,
+        log_file: Path,
+    ) -> int:
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "-", worker.name).strip("-") or "worker"
+        unit = f"aicf-worker-{safe_name}-{uuid.uuid4().hex[:8]}"
+        command = [
+            "systemd-run",
+            "--user",
+            f"--unit={unit}",
+            "--collect",
+            f"--property=WorkingDirectory={task.worktree}",
+            f"--property=StandardOutput=append:{log_file}",
+            f"--property=StandardError=append:{log_file}",
+            "--",
+            *worker.command,
+        ]
+        started = subprocess.run(command, text=True, capture_output=True, check=False)
+        if started.returncode:
+            raise RuntimeError(started.stderr.strip() or started.stdout.strip())
+        pid = 0
+        for _ in range(20):
+            shown = subprocess.run(
+                [
+                    "systemctl",
+                    "--user",
+                    "show",
+                    f"{unit}.service",
+                    "-p",
+                    "MainPID",
+                    "--value",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if shown.returncode == 0 and shown.stdout.strip().isdigit():
+                pid = int(shown.stdout.strip())
+                if pid > 0:
+                    return pid
+            time.sleep(0.05)
+        raise RuntimeError(f"systemd unit {unit}.service did not expose a MainPID")
 
     launch = start
 

@@ -89,6 +89,7 @@ aicf start --run-dir <run-dir> --task <task-id> \
 1. 运行任务文档中的验证命令。
 2. 提交自己的代码。
 3. 将结果按模板写到任务指定的 `RESULT.json`。
+4. 执行 `aicf status --run-dir <run-dir>`，确认 Result v2 类型和必填字段有效。
 
 ## 4. 等待、恢复与收集
 
@@ -99,14 +100,15 @@ aicf workers --run-dir <run-dir>
 aicf watch --run-dir <run-dir>
 ```
 
-Ubuntu 有图形桌面时优先打开原生监控窗口：
+Ubuntu 有图形桌面时优先打开真正可见的终端监控窗口：
 
 ```bash
-aicf monitor --run-dir <run-dir> --detach
+aicf monitor --run-dir <run-dir> --terminal
 ```
 
-它默认只读并保持单实例。只有用户明确要求从窗口停止、重试或恢复员工时，
-才添加 `--control`。需要跨机器浏览器观察时再启动只读 Dashboard：
+需要原生 Tk 窗口时使用 `aicf monitor --run-dir <run-dir> --detach`。它默认
+只读并保持单实例；再次执行会置前现有窗口。只有用户明确要求从窗口停止、
+重试或恢复员工时才添加 `--control`。需要跨机器浏览器观察时再启动 Dashboard：
 
 ```bash
 aicf dashboard --run-dir <run-dir>
@@ -127,6 +129,10 @@ aicf resume --run-dir <run-dir> --config factory.yaml
 
 只恢复未完成且依赖已经完成的任务，不重复启动已有有效
 `RESULT.json` 和 candidate commit 的任务。
+
+本地 CLI 员工默认由 systemd transient unit 托管；主控命令退出后员工继续运行。
+`prepare/run` 会把 `.ai-code-factory/` 加入仓库本地 `.git/info/exclude`，不修改
+项目的 `.gitignore`。
 
 不要为了“上下文完整”复制员工的全部对话。主控只读取 `TASK.md`、`RESULT.json`、提交 diff 和验证结果。
 

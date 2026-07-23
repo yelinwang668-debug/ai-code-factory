@@ -115,6 +115,7 @@ class Tree(Widget):
 class Root:
     def __init__(self):
         self.after_calls = []
+        self.calls = []
 
     def title(self, value):
         self.window_title = value
@@ -124,6 +125,18 @@ class Root:
 
     def after(self, delay, callback):
         self.after_calls.append((delay, callback))
+
+    def deiconify(self):
+        self.calls.append("deiconify")
+
+    def lift(self):
+        self.calls.append("lift")
+
+    def focus_force(self):
+        self.calls.append("focus_force")
+
+    def destroy(self):
+        self.calls.append("destroy")
 
 
 @pytest.fixture
@@ -202,3 +215,11 @@ def test_actions_disabled_by_default_and_enabled_in_control_mode(fake_tk):
     assert controlled.action_buttons["stop"].options["state"] == "normal"
     assert controlled.action_buttons["retry"].options["state"] == "normal"
     assert controlled.action_buttons["resume"].options["state"] == "disabled"
+
+
+def test_single_instance_commands_show_and_close_on_tk_thread(fake_tk):
+    commands = iter(("show", "quit"))
+    root = Root()
+    fake_tk.MonitorApp(root, lambda: snapshot(Task()), command_source=lambda: next(commands))
+    root.after_calls[1][1]()
+    assert root.calls == ["deiconify", "lift", "focus_force", "destroy"]

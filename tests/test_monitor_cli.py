@@ -8,6 +8,8 @@ def test_monitor_parser_modes():
     assert args.run_dir == "run"
     assert args.control is True
     assert args.detach is True
+    terminal = parser().parse_args(["monitor", "--run-dir", "run", "--terminal"])
+    assert terminal.terminal is True
     for operation in ("install", "uninstall", "status"):
         assert parser().parse_args(["monitor", operation]).monitor_command == operation
 

@@ -92,7 +92,9 @@ aicf watch --run-dir .ai-code-factory/runs/user-login
 aicf resume --run-dir .ai-code-factory/runs/user-login \
   --config factory.yaml
 
-# Ubuntu 桌面直接打开原生窗口（无需浏览器）
+# Ubuntu 桌面直接打开可见终端进度窗口（无需浏览器）
+aicf monitor --run-dir .ai-code-factory/runs/user-login --terminal
+# 可选 Tk 原生窗口
 aicf monitor --run-dir .ai-code-factory/runs/user-login
 # 后台启动；再次执行会唤醒现有单实例
 aicf monitor --run-dir .ai-code-factory/runs/user-login --detach
@@ -143,7 +145,13 @@ aicf logs --run-dir <run-dir> --worker codex-local
 aicf dashboard --run-dir <run-dir>
 ```
 
-优先使用原生桌面窗口：
+优先使用系统终端中的可见实时面板：
+
+```bash
+aicf monitor --run-dir <run-dir> --terminal
+```
+
+需要 Tk 原生窗口时：
 
 ```bash
 aicf monitor --run-dir <run-dir>
@@ -152,7 +160,9 @@ aicf monitor --repo /path/to/project
 aicf monitor --run-dir <run-dir> --control
 ```
 
-若系统缺少 Tkinter，在 Ubuntu 安装 `python3-tk`。浏览器 Dashboard
+本地 CLI 员工默认由 systemd transient unit 托管，主控命令退出后继续运行。
+Result v2 会在 `status/collect/integrate` 时严格校验，运行目录通过本地 Git exclude
+自动隐藏。若系统缺少 Tkinter，在 Ubuntu 安装 `python3-tk`。浏览器 Dashboard
 继续保留，用于 Windows/macOS 通过 SSH 端口转发远程观察。
 
 Dashboard 默认监听 `127.0.0.1:8787`。观察远程 Ubuntu Worker 时使用 SSH 端口转发：
@@ -167,11 +177,13 @@ AI Code Factory 不要求把凭据写入任务文件或仓库。请使用 CLI �
 
 ## 当前范围
 
-v0.3 在 v0.2 的任务准备、worktree 隔离、进程守护和 Dashboard 基础上，增加 Plan v1、Task/Result v2、fast/parallel 模式、写集与依赖校验、跨 Agent Prompt Transformer、能力匹配和可恢复 Run State。额度调度、自动冲突解决和密钥托管仍不属于当前范围。
+v0.3.2 在 v0.3 的 Plan/Task/Result、worktree、恢复与监控基础上，补充 systemd 持久员工、严格 Result v2 校验、可见终端窗口和可靠的单实例置前。额度调度、自动冲突解决和密钥托管仍不属于当前范围。
 
 真实实战报告：[使用 AI Code Factory 开发 AI Code Factory](docs/case-study-v0.2-live-build.md)。
 
 v0.3 实战报告：[使用 v0.2 开发 v0.3](docs/case-study-v0.3-dogfooding.md)。
+
+v0.3.2 实战报告：[M1–M3 审计推动可靠性修复](docs/case-study-v0.3.2-audit-hardening.md)。
 
 ## 参与项目
 

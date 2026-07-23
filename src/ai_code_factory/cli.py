@@ -8,6 +8,7 @@ import json
 import re
 import sys
 import tempfile
+from queue import SimpleQueue
 from collections import deque
 from pathlib import Path
 
@@ -118,6 +119,7 @@ def _supervisor(run_dir: str | Path, concurrency: int = 1) -> Supervisor:
         root,
         max_concurrency=concurrency,
         state_file=root / "workers.json",
+        persistent=True,
     )
 
 
@@ -504,6 +506,11 @@ def _monitor(args: argparse.Namespace) -> int:
 
     repo = Path(args.repo).resolve() if args.repo else None
     run_dir = Path(args.run_dir).resolve() if args.run_dir else None
+    if args.terminal:
+        if run_dir is None:
+            raise ValueError("--terminal requires --run-dir")
+        launcher.launch_terminal_monitor(run_dir)
+        return 0
     if args.detach:
         launcher.detach_monitor(_monitor_arguments(args))
         return 0
@@ -519,7 +526,8 @@ def _monitor(args: argparse.Namespace) -> int:
         ),
     )
     paths = launcher.runtime_paths()
-    instance = launcher.SingleInstance(paths, lambda _command: None)
+    commands: SimpleQueue[str] = SimpleQueue()
+    instance = launcher.SingleInstance(paths, commands.put)
     if not instance.acquire():
         return 0
     try:
@@ -527,6 +535,7 @@ def _monitor(args: argparse.Namespace) -> int:
             lambda: _monitor_provider(repo, run_dir),
             actions,
             control=args.control,
+            command_source=commands.get_nowait,
         )
     finally:
         instance.close()
@@ -623,6 +632,11 @@ def parser() -> argparse.ArgumentParser:
     monitor_target.add_argument("--run-dir")
     monitor.add_argument("--control", action="store_true")
     monitor.add_argument("--detach", action="store_true")
+    monitor.add_argument(
+        "--terminal",
+        action="store_true",
+        help="open a visible terminal progress window",
+    )
     monitor.add_argument("--config", default="factory.yaml")
     monitor.set_defaults(func=_monitor, monitor_command=None)
     monitor_commands = monitor.add_subparsers(dest="monitor_command")

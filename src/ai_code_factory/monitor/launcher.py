@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,7 +73,7 @@ def send_command(socket_path: Path, command: str = "show", *, timeout: float = 0
     try:
         client.connect(str(socket_path))
         client.sendall((command + "\n").encode("ascii"))
-        return True
+        return client.recv(16).strip() == b"ok"
     except (FileNotFoundError, ConnectionRefusedError, socket.timeout, OSError):
         return False
     finally:
@@ -97,7 +99,16 @@ class SingleInstance:
         """Acquire ownership, or notify the already-running instance."""
         self.paths.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if send_command(self.paths.socket, "show"):
-            return False
+            # During a service restart the old process may acknowledge while
+            # already shutting down.  Give it a short hand-off window.
+            deadline = time.monotonic() + 0.3
+            while time.monotonic() < deadline:
+                time.sleep(0.05)
+                if send_command(self.paths.socket, "ping"):
+                    continue
+                break
+            else:
+                return False
         self._remove_stale_files()
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
@@ -136,8 +147,13 @@ class SingleInstance:
                     command = connection.recv(64).decode("ascii", "ignore").strip()
                 except OSError:
                     continue
-            if command in {"show", "quit"}:
-                self.handler(command)
+                if command in {"show", "quit", "ping"}:
+                    if command != "ping":
+                        self.handler(command)
+                    try:
+                        connection.sendall(b"ok\n")
+                    except OSError:
+                        pass
 
     def close(self) -> None:
         if not self._owns_instance:
@@ -191,6 +207,44 @@ def detach_monitor(
 ) -> subprocess.Popen[bytes]:
     """Detach the installed ``aicf monitor`` entry point."""
     return detach([sys.executable, "-m", "ai_code_factory.cli", "monitor", *arguments], **kwargs)
+
+
+def launch_terminal_monitor(
+    run_dir: str | Path,
+    *,
+    executable: str | Path | None = None,
+    which: Callable[[str], str | None] = shutil.which,
+    popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+) -> subprocess.Popen[bytes]:
+    """Open a visible terminal running ``aicf watch`` without a shell."""
+    run = str(Path(run_dir).expanduser().resolve())
+    watch = [
+        str(executable or sys.executable),
+        "-m",
+        "ai_code_factory.cli",
+        "watch",
+        "--run-dir",
+        run,
+    ]
+    if terminal := which("ptyxis"):
+        argv = [
+            terminal,
+            "--new-window",
+            "--maximize",
+            "--title",
+            "AI Code Factory",
+            "--",
+            *watch,
+        ]
+    elif terminal := which("gnome-terminal"):
+        argv = [terminal, "--title", "AI Code Factory", "--", *watch]
+    elif terminal := which("x-terminal-emulator"):
+        argv = [terminal, "-T", "AI Code Factory", "-e", *watch]
+    else:
+        raise LauncherError(
+            "No supported desktop terminal found (ptyxis, gnome-terminal, x-terminal-emulator)."
+        )
+    return popen(argv, stdin=subprocess.DEVNULL, start_new_session=True, close_fds=True)
 
 
 # Backwards-friendly descriptive aliases for callers.

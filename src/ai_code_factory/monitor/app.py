@@ -11,6 +11,7 @@ def run_monitor(
     *,
     refresh_ms: int = 2000,
     control: bool = False,
+    command_source: Callable[[], str] | None = None,
 ) -> None:
     """Create and run a monitor window.
 
@@ -40,6 +41,6 @@ def run_monitor(
         actions,
         refresh_ms=refresh_ms,
         control=control,
+        command_source=command_source,
     )
     root.mainloop()
-

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+from queue import Empty
 from typing import Any, Callable
 
 
@@ -73,6 +74,7 @@ class MonitorApp:
         actions: Any = None,
         refresh_ms: int = 2000,
         control: bool = False,
+        command_source: Callable[[], str] | None = None,
     ) -> None:
         if refresh_ms <= 0:
             raise ValueError("refresh_ms must be positive")
@@ -84,6 +86,7 @@ class MonitorApp:
         self.actions = actions
         self.refresh_ms = refresh_ms
         self.control = control
+        self.command_source = command_source
         self.snapshot: Any = None
         self.selected_run: Any = None
         self.selected_task: Any = None
@@ -98,6 +101,32 @@ class MonitorApp:
         self.details_var = self.tk.StringVar(value="Select a task to see details.")
         self._build()
         self.refresh()
+        if self.command_source is not None:
+            self.root.after(100, self._poll_commands)
+
+    def show(self) -> None:
+        """Restore and focus the existing window."""
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def close(self) -> None:
+        self.root.destroy()
+
+    def _poll_commands(self) -> None:
+        if self.command_source is None:
+            return
+        while True:
+            try:
+                command = self.command_source()
+            except Empty:
+                break
+            if command == "show":
+                self.show()
+            elif command == "quit":
+                self.close()
+                return
+        self.root.after(100, self._poll_commands)
 
     def _build(self) -> None:
         ttk = self.ttk
@@ -296,4 +325,3 @@ class MonitorApp:
             self.status_var.set(f"{method.title()} requested for {self.selected_task.task_id}")
         except Exception as exc:
             self.status_var.set(f"{method.title()} failed: {exc}")
-
