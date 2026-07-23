@@ -15,6 +15,7 @@ def test_parser_has_all_commands():
         "prepare",
         "status",
         "collect",
+        "monitor",
     ):
         with pytest.raises(SystemExit) as exit_info:
             parser().parse_args([command, "--help"])

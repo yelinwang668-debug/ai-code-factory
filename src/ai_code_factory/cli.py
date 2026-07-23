@@ -429,6 +429,110 @@ def _verify(args: argparse.Namespace) -> int:
     return 0 if all(code == 0 for _, code in outcomes) else 1
 
 
+def _monitor_resume(
+    config_path: str | Path,
+    run_dir: Path,
+    task_id: str | None = None,
+) -> list[str]:
+    restarted = _resume_one(run_dir, config_path)
+    if task_id is not None and task_id not in restarted:
+        return []
+    return restarted
+
+
+def _monitor_arguments(args: argparse.Namespace) -> list[str]:
+    result: list[str] = []
+    if args.repo:
+        result.extend(("--repo", args.repo))
+    elif args.run_dir:
+        result.extend(("--run-dir", args.run_dir))
+    if args.control:
+        result.append("--control")
+    if args.config != "factory.yaml":
+        result.extend(("--config", args.config))
+    return result
+
+
+def _monitor_provider(repo: Path | None, run_dir: Path | None):
+    from .monitor.models import FactorySnapshot, ProjectSnapshot
+    from .monitor.state import snapshot_factory, snapshot_project, snapshot_run
+
+    if run_dir is not None:
+        run = snapshot_run(run_dir)
+        try:
+            manifest = read_manifest(run_dir)
+            project = Path(manifest["repo"]).expanduser().resolve()
+        except (KeyError, OSError, ValueError, json.JSONDecodeError):
+            project = run_dir
+        return FactorySnapshot(
+            generated_at=dt.datetime.now(dt.timezone.utc),
+            projects=(
+                ProjectSnapshot(
+                    name=project.name,
+                    path=project,
+                    runs=(run,),
+                ),
+            ),
+        )
+    if repo is not None:
+        return FactorySnapshot(
+            generated_at=dt.datetime.now(dt.timezone.utc),
+            projects=(snapshot_project(repo),),
+        )
+    return snapshot_factory()
+
+
+def _monitor(args: argparse.Namespace) -> int:
+    """Compose the monitor implementation while keeping GUI imports lazy."""
+    from .monitor import launcher, service
+
+    operation = args.monitor_command
+    if operation == "install":
+        path = service.install()
+        print(path)
+        return 0
+    if operation == "uninstall":
+        path = service.uninstall()
+        print(path)
+        return 0
+    if operation == "status":
+        result = service.status()
+        output = result.stdout if result.returncode == 0 else result.stderr
+        if output:
+            print(output, end="" if output.endswith("\n") else "\n")
+        return 0 if result.returncode == 0 else 1
+
+    repo = Path(args.repo).resolve() if args.repo else None
+    run_dir = Path(args.run_dir).resolve() if args.run_dir else None
+    if args.detach:
+        launcher.detach_monitor(_monitor_arguments(args))
+        return 0
+
+    from .monitor.actions import MonitorActions
+    from .monitor.app import run as run_app
+
+    launcher.check_environment()
+    actions = MonitorActions(
+        args.control,
+        resume_callback=lambda selected_run, task_id=None: _monitor_resume(
+            args.config, selected_run, task_id
+        ),
+    )
+    paths = launcher.runtime_paths()
+    instance = launcher.SingleInstance(paths, lambda _command: None)
+    if not instance.acquire():
+        return 0
+    try:
+        run_app(
+            lambda: _monitor_provider(repo, run_dir),
+            actions,
+            control=args.control,
+        )
+    finally:
+        instance.close()
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
@@ -513,6 +617,27 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--config", default="factory.yaml")
     check.add_argument("--command", action="append")
     check.set_defaults(func=_verify)
+    monitor = commands.add_parser("monitor", help="open the native run monitor")
+    monitor_target = monitor.add_mutually_exclusive_group()
+    monitor_target.add_argument("--repo")
+    monitor_target.add_argument("--run-dir")
+    monitor.add_argument("--control", action="store_true")
+    monitor.add_argument("--detach", action="store_true")
+    monitor.add_argument("--config", default="factory.yaml")
+    monitor.set_defaults(func=_monitor, monitor_command=None)
+    monitor_commands = monitor.add_subparsers(dest="monitor_command")
+    monitor_install = monitor_commands.add_parser(
+        "install", help="install the user monitor service"
+    )
+    monitor_install.set_defaults(func=_monitor)
+    monitor_uninstall = monitor_commands.add_parser(
+        "uninstall", help="uninstall the user monitor service"
+    )
+    monitor_uninstall.set_defaults(func=_monitor)
+    monitor_status = monitor_commands.add_parser(
+        "status", help="show monitor service status"
+    )
+    monitor_status.set_defaults(func=_monitor)
     return root
 
 
