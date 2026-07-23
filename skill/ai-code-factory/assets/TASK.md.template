@@ -22,4 +22,5 @@
 1. 完成目标范围内的代码。
 2. 执行最小验证。
 3. 提交代码，并将完整 commit SHA 写入 Result file。
-4. 按 `references/task-format.md` 的 `RESULT.json` 格式报告结果。
+4. 将 Result file 写成 JSON，至少包含：
+   `status`、`candidate_commit`、`summary`、`verification`、`risks`。

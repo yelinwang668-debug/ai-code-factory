@@ -26,7 +26,16 @@ class CodexAdapter:
     executable: str = "codex"
 
     def build_command(self, worker: WorkerSpec, task: TaskSpec) -> tuple[str, ...]:
-        command = [self.executable, "exec", "-C", str(task.worktree)]
+        command = [
+            self.executable,
+            "exec",
+            "--sandbox",
+            "workspace-write",
+            "-C",
+            str(task.worktree),
+            "--add-dir",
+            str(task.result_file.parent),
+        ]
         if worker.model:
             command.extend(("--model", worker.model))
         command.append(_task_prompt(task.task_file))

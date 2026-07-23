@@ -12,6 +12,9 @@ license = "Apache-2.0"
 authors = [{name = "yelinwang668-debug"}]
 dependencies = []
 
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
 [project.scripts]
 aicf = "ai_code_factory.cli:main"
 

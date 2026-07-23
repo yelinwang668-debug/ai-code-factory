@@ -38,12 +38,10 @@ description: 将已经讨论清楚的代码方案拆成可并行任务，创建�
 
 ## 3. 准备工作区
 
-从仓库根目录执行：
+安装项目后，从仓库根目录执行：
 
 ```bash
-python3 <skill-dir>/scripts/factory.py prepare \
-  --repo "$PWD" \
-  --tasks /absolute/path/to/tasks.json
+aicf prepare --repo "$PWD" --tasks /absolute/path/to/tasks.json
 ```
 
 脚本会在仓库同级的 `.ai-code-factory-worktrees/` 创建 worktree，并在仓库的 `.ai-code-factory/runs/<run-id>/` 创建任务和结果目录。把输出的 run 目录记下来。
@@ -58,7 +56,15 @@ python3 <skill-dir>/scripts/factory.py prepare \
 请完整读取并执行任务文档：<absolute-task-file>
 ```
 
-在对应 worktree 中启动 CLI。可并行启动，但不要超过用户确认的数量。SSH 模式下，先确认远端路径、Git 仓库和 CLI 均存在。
+配置 `factory.yaml` 后启动员工：
+
+```bash
+aicf doctor --config factory.yaml
+aicf start --run-dir <run-dir> --task <task-id> \
+  --worker <worker-name> --config factory.yaml
+```
+
+可并行启动，但不要超过用户确认的数量。SSH 模式下，先确认远端路径、Git 仓库和 CLI 均存在。
 
 要求员工完成后：
 
@@ -68,16 +74,24 @@ python3 <skill-dir>/scripts/factory.py prepare \
 
 ## 5. 等待与收集
 
-查看状态：
+查看进程和实时终端面板：
 
 ```bash
-python3 <skill-dir>/scripts/factory.py status --run-dir <run-dir>
+aicf workers --run-dir <run-dir>
+aicf watch --run-dir <run-dir>
 ```
 
-全部完成后汇总：
+需要浏览器观察时启动只读 Dashboard：
 
 ```bash
-python3 <skill-dir>/scripts/factory.py collect --run-dir <run-dir>
+aicf dashboard --run-dir <run-dir>
+```
+
+员工完成后查看任务结果并汇总：
+
+```bash
+aicf status --run-dir <run-dir>
+aicf collect --run-dir <run-dir>
 ```
 
 不要为了“上下文完整”复制员工的全部对话。主控只读取 `TASK.md`、`RESULT.json`、提交 diff 和验证结果。

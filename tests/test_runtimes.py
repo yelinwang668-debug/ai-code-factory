@@ -28,8 +28,12 @@ def test_codex_command_references_task_and_supports_model(task: TaskSpec) -> Non
     assert command == (
         "codex",
         "exec",
+        "--sandbox",
+        "workspace-write",
         "-C",
         str(task.worktree),
+        "--add-dir",
+        str(task.result_file.parent),
         "--model",
         "gpt-5",
         f"请完整读取并执行任务文档：{task.task_file}",

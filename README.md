@@ -20,7 +20,8 @@ AI Code Factory takes a more practical approach:
 - Receive compact results through `RESULT.json` and Git commits.
 - Let one master integrate, run the project, and ship.
 
-No orchestration server. No database. No dashboard. Just Python 3, Git, and the AI CLIs you already use.
+No orchestration server or database. Just Python 3, Git, the AI CLIs you
+already use, and an optional read-only dashboard.
 
 ## Who is it for?
 
@@ -53,8 +54,10 @@ Build / smoke test / commit / ship
 
 ```bash
 git clone https://github.com/yelinwang668-debug/ai-code-factory.git
+cd ai-code-factory
+python3 -m pip install .
 mkdir -p ~/.codex/skills
-ln -s "$(pwd)/ai-code-factory/skill/ai-code-factory" \
+ln -s "$(pwd)/skill/ai-code-factory" \
   ~/.codex/skills/ai-code-factory
 ```
 
@@ -71,8 +74,9 @@ task split, wait for my worker-count confirmation, and then start coding.
 - Automatic Git worktree and branch preparation.
 - Stable `TASK.md` and `RESULT.json` contracts.
 - Runtime guidance for Codex CLI, Claude Code, API models, and SSH workers.
-- A standard-library-only Python coordinator with `prepare`, `status`, and
-  `collect` commands.
+- A standard-library-only `aicf` CLI with task preparation, process
+  supervision, logs, recovery, integration, and verification.
+- A terminal `watch` view and a read-only Web Dashboard.
 
 ## CLI quick start
 
@@ -107,6 +111,25 @@ python3 skill/ai-code-factory/scripts/factory.py collect --run-dir <run-dir>
 
 See [SKILL.md](skill/ai-code-factory/SKILL.md) for the complete workflow.
 
+## Supervise and watch workers
+
+```bash
+aicf doctor --config factory.yaml
+aicf start --run-dir <run-dir> --task backend \
+  --worker codex-local --config factory.yaml
+aicf workers --run-dir <run-dir>
+aicf watch --run-dir <run-dir>
+aicf logs --run-dir <run-dir> --worker codex-local
+aicf dashboard --run-dir <run-dir>
+```
+
+The dashboard binds to `127.0.0.1:8787` by default. Use SSH port forwarding
+when viewing a remote worker:
+
+```bash
+ssh -L 8787:127.0.0.1:8787 ubuntu-worker
+```
+
 ## Security
 
 AI Code Factory never requires credentials in task files or repositories.
@@ -115,10 +138,13 @@ Use existing CLI logins, environment variables, and SSH keys. See
 
 ## Scope
 
-The first version handles task preparation, worktree isolation, status
-inspection, and result collection. It intentionally does not include a daemon,
-web dashboard, quota scheduler, or automatic conflict resolution. Those should
-be added only when real usage proves they are needed.
+Version 0.2 handles task preparation, worktree isolation, runtime command
+adapters, local process supervision, SSH execution, status recovery, terminal
+visibility, and a read-only dashboard. It intentionally does not include quota
+scheduling or automatic conflict resolution.
+
+See the real dogfooding report:
+[Building AI Code Factory with AI Code Factory](docs/case-study-v0.2-live-build.en.md).
 
 ## Contributing
 

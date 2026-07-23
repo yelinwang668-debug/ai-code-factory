@@ -20,7 +20,7 @@ AI Code Factory 采用更实用的方式：
 - 用 `RESULT.json` 和 Git commit 返回精简结果。
 - 最后由一个主控完成合并、运行和交付。
 
-没有编排服务器，没有数据库，没有控制台。只需要 Python 3、Git，以及你已经在使用的 AI CLI。
+没有编排服务器和数据库。只需要 Python 3、Git、你已经在使用的 AI CLI，以及一个可选的只读 Dashboard。
 
 ## 适合谁？
 
@@ -53,8 +53,10 @@ AI Code Factory 采用更实用的方式：
 
 ```bash
 git clone https://github.com/yelinwang668-debug/ai-code-factory.git
+cd ai-code-factory
+python3 -m pip install .
 mkdir -p ~/.codex/skills
-ln -s "$(pwd)/ai-code-factory/skill/ai-code-factory" \
+ln -s "$(pwd)/skill/ai-code-factory" \
   ~/.codex/skills/ai-code-factory
 ```
 
@@ -71,7 +73,8 @@ ln -s "$(pwd)/ai-code-factory/skill/ai-code-factory" \
 - 自动创建 Git worktree 和任务分支。
 - 稳定的 `TASK.md` 与 `RESULT.json` 协议。
 - Codex CLI、Claude Code、API 模型及 SSH Worker 使用说明。
-- 仅依赖 Python 标准库的 `prepare`、`status`、`collect` 协调脚本。
+- 仅依赖 Python 标准库的 `aicf` CLI，支持任务准备、进程守护、日志、恢复、集成和验证。
+- `aicf watch` 终端面板和只读 Web Dashboard。
 
 ## 命令行快速使用
 
@@ -106,13 +109,33 @@ python3 skill/ai-code-factory/scripts/factory.py collect --run-dir <run-dir>
 
 完整工作规范见 [SKILL.md](skill/ai-code-factory/SKILL.md)。
 
+## 守护和观察员工
+
+```bash
+aicf doctor --config factory.yaml
+aicf start --run-dir <run-dir> --task backend \
+  --worker codex-local --config factory.yaml
+aicf workers --run-dir <run-dir>
+aicf watch --run-dir <run-dir>
+aicf logs --run-dir <run-dir> --worker codex-local
+aicf dashboard --run-dir <run-dir>
+```
+
+Dashboard 默认监听 `127.0.0.1:8787`。观察远程 Ubuntu Worker 时使用 SSH 端口转发：
+
+```bash
+ssh -L 8787:127.0.0.1:8787 ubuntu-worker
+```
+
 ## 安全
 
 AI Code Factory 不要求把凭据写入任务文件或仓库。请使用 CLI 已有登录状态、环境变量和 SSH Key。详情见 [SECURITY.md](SECURITY.md)。
 
 ## 当前范围
 
-第一版支持任务准备、worktree 隔离、状态查询和结果汇总。它有意不包含常驻守护进程、Web 控制台、额度调度或自动冲突解决。只有实际使用证明需要时，才增加这些能力。
+v0.2 支持任务准备、worktree 隔离、Runtime 命令适配、本地进程守护、SSH 执行、重启恢复、终端可视化和只读 Dashboard。额度调度和自动冲突解决仍不属于当前范围。
+
+真实实战报告：[使用 AI Code Factory 开发 AI Code Factory](docs/case-study-v0.2-live-build.md)。
 
 ## 参与项目
 

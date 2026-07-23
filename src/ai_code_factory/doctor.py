@@ -50,7 +50,16 @@ def run_doctor(
         if worker.host != "local":
             checks.append(Check(f"worker:{worker.name}", True, f"remote host {worker.host}"))
             continue
-        executable = worker.command[0] if worker.command else worker.runtime
+        runtime_executables = {
+            "codex": "codex",
+            "claude": "claude",
+            "claude-code": "claude",
+        }
+        executable = (
+            worker.command[0]
+            if worker.command
+            else runtime_executables.get(worker.runtime.strip().lower(), worker.runtime)
+        )
         location = shutil.which(executable)
         checks.append(Check(f"worker:{worker.name}", location is not None, location or f"{executable} not found"))
     return checks, config

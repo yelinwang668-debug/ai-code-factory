@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .ai-code-factory/
+build/
+dist/
+*.egg-info/
