@@ -1,75 +1,96 @@
 # AI Code Factory
 
-一个遵循“效率第一、能跑就交付”的 Codex Skill：把明确的代码方案拆成多个独立任务，让 Codex CLI、Claude Code 或其他 CLI Agent 在本地或 SSH 工作机上并行写代码，再由主控合并、运行和提交。
+> Turn one coding plan into parallel AI work — without building an agent platform first.
 
-它不是新的 Agent 框架，也不是审计平台。第一版只解决最有价值的事情：
+[中文](README.zh-CN.md) · English
 
-1. 按代码边界拆任务。
-2. 为员工创建隔离 Git worktree。
-3. 用统一 `TASK.md` 下发工作。
-4. 用统一 `RESULT.json` 收集提交。
-5. 主控合并后做最小运行验证。
+AI Code Factory is a lightweight Codex Skill for coordinating multiple coding agents. It splits an agreed implementation plan into independent code tasks, gives every worker an isolated Git worktree, and collects their commits through a small file-based protocol.
 
-## 适用场景
+Use Codex CLI, Claude Code, DeepSeek-powered tools, or any future CLI agent. The model is replaceable; the workflow stays the same.
 
-- 一台主力电脑规划，多台常开电脑通过 SSH 执行。
-- 同一台机器并行启动多个 Codex CLI。
-- 混用 Codex、Claude Code、DeepSeek 或未来的 CLI Agent。
-- 不想先搭复杂 Orchestrator，只想马上提高代码产出速度。
+## Why AI Code Factory?
 
-## 安装
+Running five agents in one directory creates conflicts. Assigning four agents to review one developer creates meetings, not throughput.
+
+AI Code Factory takes a more practical approach:
+
+- Split work by code boundary, not by ceremonial roles.
+- Give each worker its own branch and Git worktree.
+- Send focused instructions through `TASK.md`.
+- Receive compact results through `RESULT.json` and Git commits.
+- Let one master integrate, run the project, and ship.
+
+No orchestration server. No database. No dashboard. Just Python 3, Git, and the AI CLIs you already use.
+
+## Who is it for?
+
+- Developers who want several coding agents working at the same time.
+- A Windows/macOS master coordinating an always-on Linux worker over SSH.
+- Teams mixing Codex CLI, Claude Code, API-backed agents, or local models.
+- Builders who value runnable software and iteration speed over process theater.
+
+## Workflow
+
+```text
+Discuss and confirm the plan
+            ↓
+Split it into independent code tasks
+            ↓
+Confirm worker count and models
+            ↓
+Create worktrees + TASK.md files
+            ↓
+Run CLI agents in parallel
+            ↓
+Collect RESULT.json + Git commits
+            ↓
+Cherry-pick and resolve integration issues
+            ↓
+Build / smoke test / commit / ship
+```
+
+## Install
 
 ```bash
 git clone https://github.com/yelinwang668-debug/ai-code-factory.git
 mkdir -p ~/.codex/skills
-ln -s "$(pwd)/ai-code-factory/skill/ai-code-factory" ~/.codex/skills/ai-code-factory
+ln -s "$(pwd)/ai-code-factory/skill/ai-code-factory" \
+  ~/.codex/skills/ai-code-factory
 ```
 
-重新启动 Codex 后，可直接说：
+Restart Codex, then try:
 
 ```text
-使用 $ai-code-factory 阅读这个项目方案，建议如何拆分，等我确认员工数量后开始并行开发。
+Use $ai-code-factory to read this implementation plan, propose a parallel
+task split, wait for my worker-count confirmation, and then start coding.
 ```
 
-## 工作方式
+## What it includes
 
-```text
-讨论并确认方案
-      ↓
-按代码边界拆分任务
-      ↓
-用户确认员工数与模型
-      ↓
-创建 worktree + TASK.md
-      ↓
-并行启动 CLI Agent
-      ↓
-收集 RESULT.json + Git commit
-      ↓
-主控 cherry-pick
-      ↓
-启动/测试通过后提交
-```
+- A Codex Skill defining the master/worker workflow.
+- Automatic Git worktree and branch preparation.
+- Stable `TASK.md` and `RESULT.json` contracts.
+- Runtime guidance for Codex CLI, Claude Code, API models, and SSH workers.
+- A standard-library-only Python coordinator with `prepare`, `status`, and
+  `collect` commands.
 
-详细行为定义在 [SKILL.md](skill/ai-code-factory/SKILL.md)。
+## CLI quick start
 
-## 手动使用协调脚本
-
-仅依赖 Python 3 和 Git。先创建 `tasks.json`：
+Create `tasks.json`:
 
 ```json
 [
   {
     "id": "backend",
-    "title": "实现后端接口",
-    "instructions": "按已确认方案实现接口，复用现有 service。",
+    "title": "Implement the backend API",
+    "instructions": "Implement the confirmed API using the existing service layer.",
     "write_paths": ["src/api/", "tests/api/"],
     "verify": ["pytest -q tests/api"]
   }
 ]
 ```
 
-准备任务：
+Prepare isolated workers:
 
 ```bash
 python3 skill/ai-code-factory/scripts/factory.py prepare \
@@ -77,27 +98,34 @@ python3 skill/ai-code-factory/scripts/factory.py prepare \
   --tasks /path/to/tasks.json
 ```
 
-查询和汇总：
+Check and collect results:
 
 ```bash
 python3 skill/ai-code-factory/scripts/factory.py status --run-dir <run-dir>
 python3 skill/ai-code-factory/scripts/factory.py collect --run-dir <run-dir>
 ```
 
-## 模型与密钥
+See [SKILL.md](skill/ai-code-factory/SKILL.md) for the complete workflow.
 
-仓库不保存账号密码或 API Key。
+## Security
 
-- Codex / Claude Code：优先使用 CLI 已有登录状态。
-- API 模型：使用环境变量，例如 `DEEPSEEK_API_KEY`。
-- SSH：使用 SSH key，不把密码写进任务文档。
+AI Code Factory never requires credentials in task files or repositories.
+Use existing CLI logins, environment variables, and SSH keys. See
+[SECURITY.md](SECURITY.md).
 
-模型只是可替换员工，`TASK.md`、Git commit 和 `RESULT.json` 才是稳定协议。
+## Scope
 
-## 当前范围
+The first version handles task preparation, worktree isolation, status
+inspection, and result collection. It intentionally does not include a daemon,
+web dashboard, quota scheduler, or automatic conflict resolution. Those should
+be added only when real usage proves they are needed.
 
-已支持任务准备、worktree 隔离、状态查看和结果汇总。员工进程的长期守护、额度调度、自动冲突解决和 Web 控制台不属于第一版；需要时再按真实瓶颈增加。
+## Contributing
 
-## 许可证
+Issues, ideas, runtime adapters, and focused pull requests are welcome. If this
+workflow helps you ship faster, consider giving the repository a ⭐ — it helps
+more developers find the project.
+
+## License
 
 [Apache License 2.0](LICENSE)

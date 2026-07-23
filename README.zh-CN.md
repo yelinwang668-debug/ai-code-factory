@@ -1,0 +1,123 @@
+# AI Code Factory
+
+> 把一份代码方案变成多个 AI 员工的并行产出——无需先搭建复杂的 Agent 平台。
+
+中文 · [English](README.md)
+
+AI Code Factory 是一个轻量级 Codex Skill。它把已经确认的开发方案拆成相互独立的代码任务，为每个 AI 员工创建隔离的 Git worktree，并通过简单的文件协议收集代码提交。
+
+你可以使用 Codex CLI、Claude Code、DeepSeek 工具或未来出现的任何 CLI Agent。模型可以随时替换，工作流程保持不变。
+
+## 为什么需要它？
+
+同时让五个 AI 修改同一个目录，结果通常是代码冲突；让四个 AI 围着一个开发者做审计，增加的是流程，不是产出。
+
+AI Code Factory 采用更实用的方式：
+
+- 按代码边界拆分工作，而不是设置形式化角色。
+- 每名员工使用独立分支和 Git worktree。
+- 用 `TASK.md` 下发聚焦的代码任务。
+- 用 `RESULT.json` 和 Git commit 返回精简结果。
+- 最后由一个主控完成合并、运行和交付。
+
+没有编排服务器，没有数据库，没有控制台。只需要 Python 3、Git，以及你已经在使用的 AI CLI。
+
+## 适合谁？
+
+- 希望多个 AI Agent 同时编写代码的个人开发者。
+- 使用 Windows/macOS 主力机，通过 SSH 控制常开 Linux 工作机的用户。
+- 希望混用 Codex CLI、Claude Code、API 模型或本地模型的团队。
+- 重视“可以运行、快速迭代”，不想被复杂流程拖慢的创造者。
+
+## 工作流程
+
+```text
+讨论并确认方案
+      ↓
+按代码边界拆分独立任务
+      ↓
+确认员工数量与模型
+      ↓
+创建 worktree + TASK.md
+      ↓
+并行启动 CLI Agent
+      ↓
+收集 RESULT.json + Git commit
+      ↓
+主控 cherry-pick 并处理集成问题
+      ↓
+构建 / 冒烟测试 / 提交 / 交付
+```
+
+## 安装
+
+```bash
+git clone https://github.com/yelinwang668-debug/ai-code-factory.git
+mkdir -p ~/.codex/skills
+ln -s "$(pwd)/ai-code-factory/skill/ai-code-factory" \
+  ~/.codex/skills/ai-code-factory
+```
+
+重启 Codex，然后输入：
+
+```text
+使用 $ai-code-factory 阅读这个实现方案，提出可以并行开发的任务拆分，
+等我确认员工数量后开始编写代码。
+```
+
+## 包含什么？
+
+- 定义主控与 AI 员工协作方式的 Codex Skill。
+- 自动创建 Git worktree 和任务分支。
+- 稳定的 `TASK.md` 与 `RESULT.json` 协议。
+- Codex CLI、Claude Code、API 模型及 SSH Worker 使用说明。
+- 仅依赖 Python 标准库的 `prepare`、`status`、`collect` 协调脚本。
+
+## 命令行快速使用
+
+创建 `tasks.json`：
+
+```json
+[
+  {
+    "id": "backend",
+    "title": "实现后端接口",
+    "instructions": "按已确认方案实现接口，复用现有 service。",
+    "write_paths": ["src/api/", "tests/api/"],
+    "verify": ["pytest -q tests/api"]
+  }
+]
+```
+
+准备隔离工作区：
+
+```bash
+python3 skill/ai-code-factory/scripts/factory.py prepare \
+  --repo /path/to/project \
+  --tasks /path/to/tasks.json
+```
+
+查看和汇总结果：
+
+```bash
+python3 skill/ai-code-factory/scripts/factory.py status --run-dir <run-dir>
+python3 skill/ai-code-factory/scripts/factory.py collect --run-dir <run-dir>
+```
+
+完整工作规范见 [SKILL.md](skill/ai-code-factory/SKILL.md)。
+
+## 安全
+
+AI Code Factory 不要求把凭据写入任务文件或仓库。请使用 CLI 已有登录状态、环境变量和 SSH Key。详情见 [SECURITY.md](SECURITY.md)。
+
+## 当前范围
+
+第一版支持任务准备、worktree 隔离、状态查询和结果汇总。它有意不包含常驻守护进程、Web 控制台、额度调度或自动冲突解决。只有实际使用证明需要时，才增加这些能力。
+
+## 参与项目
+
+欢迎提交 Issue、改进建议、Runtime 适配器和聚焦的 Pull Request。如果这个工作流帮助你更快交付代码，欢迎点一个 ⭐，让更多开发者看到它。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)
