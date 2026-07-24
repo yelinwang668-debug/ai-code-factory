@@ -6,8 +6,10 @@ import argparse
 import datetime as dt
 import json
 import re
+import subprocess
 import sys
 import tempfile
+import time
 from queue import SimpleQueue
 from collections import deque
 from pathlib import Path
@@ -184,6 +186,46 @@ def _write_runtime_prompt(
     task.task_file.write_text(prompt, encoding="utf-8")
 
 
+def _prepare_launch_base(
+    run_dir: str | Path,
+    task_id: str,
+    canonical_task: object,
+    state: object,
+) -> str:
+    """Merge completed dependencies and freeze the task-specific delivery base."""
+    from .coordinator import run_git, validate_result
+
+    task = _task(run_dir, task_id)
+    task_state = getattr(state, "tasks")[task_id]
+    if task_state.launch_base:
+        return task_state.launch_base
+    if run_git(task.worktree, "status", "--porcelain"):
+        raise ValueError(f"task {task_id} worktree is dirty before launch")
+    manifest = read_manifest(run_dir)
+    by_id = {item["id"]: item for item in manifest["tasks"]}
+    for dependency in getattr(canonical_task, "depends_on", ()):
+        item = by_id[dependency]
+        result = validate_result(
+            json.loads(Path(item["result_file"]).read_text(encoding="utf-8")),
+            dependency,
+        )
+        if result["status"] != "completed":
+            raise ValueError(f"dependency {dependency} is not completed")
+        candidate = result["candidate_commit"]
+        if (
+            subprocess.run(
+                ["git", "-C", str(task.worktree), "merge-base", "--is-ancestor", candidate, "HEAD"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            ).returncode
+            != 0
+        ):
+            run_git(task.worktree, "merge", "--no-edit", candidate)
+    task_state.launch_base = run_git(task.worktree, "rev-parse", "HEAD")
+    return task_state.launch_base
+
+
 def _start(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     worker = next((item for item in config.workers if item.name == args.worker), None)
@@ -227,7 +269,7 @@ def _run(args: argparse.Namespace) -> int:
         {task.id: explicit[task.id] for task in ready if task.id in explicit},
     )
     missing = [task.id for task in ready if task.id not in assignments]
-    if missing:
+    if missing and not config.workers:
         raise ValueError(f"no available worker for task: {missing[0]}")
 
     with tempfile.NamedTemporaryFile(suffix=".json") as stream:
@@ -255,8 +297,9 @@ def _run(args: argparse.Namespace) -> int:
     )
     save_run_state(run_dir, state)
     workers = {worker.name: worker for worker in config.workers}
-    for task in ready:
+    for task in (item for item in ready if item.id in assignments):
         task_state = state.tasks[task.id]
+        _prepare_launch_base(run_dir, task.id, task, state)
         _write_runtime_prompt(
             run_dir,
             task.id,
@@ -298,6 +341,14 @@ def _resume_one(run_dir: str | Path, config_path: str | Path) -> list[str]:
         manifest["repo"],
         result_files=result_files,
     )
+    exhausted = [
+        task_id
+        for task_id in restart
+        if state.tasks[task_id].attempt >= config.execution.max_attempts
+    ]
+    for task_id in exhausted:
+        state.tasks[task_id].status = "failed"
+    restart = [task_id for task_id in restart if task_id not in exhausted]
     save_run_state(root, state)
     if not restart:
         return []
@@ -314,20 +365,32 @@ def _resume_one(run_dir: str | Path, config_path: str | Path) -> list[str]:
     save_run_state(root, state)
     if not ready:
         return []
+    busy = {
+        task_state.worker
+        for task_state in state.tasks.values()
+        if task_state.status == "running" and task_state.worker is not None
+    }
+    available_workers = tuple(worker for worker in config.workers if worker.name not in busy)
     assignments = assign_tasks(
         ready,
-        config.workers,
+        available_workers,
         {
             task_id: state.tasks[task_id].worker
             for task_id in ready_ids
             if state.tasks[task_id].worker is not None
+            and state.tasks[task_id].worker not in busy
         },
     )
     missing = [task_id for task_id in ready_ids if task_id not in assignments]
-    if missing:
+    if missing and not config.workers:
         raise ValueError(f"no available worker for task: {missing[0]}")
+    if missing:
+        for task_id in missing:
+            state.tasks[task_id].status = "prepared"
+        save_run_state(root, state)
     workers = {worker.name: worker for worker in config.workers}
-    for task_id in [task.id for task in ready]:
+    for task_id in [task.id for task in ready if task.id in assignments]:
+        _prepare_launch_base(root, task_id, tasks[task_id], state)
         _write_runtime_prompt(
             root,
             task_id,
@@ -347,7 +410,7 @@ def _resume_one(run_dir: str | Path, config_path: str | Path) -> list[str]:
         task_state.pid = record.pid  # type: ignore[attr-defined]
         task_state.last_event = record.started_at or ""  # type: ignore[attr-defined]
         save_run_state(root, state)
-    return [task.id for task in ready]
+    return [task.id for task in ready if task.id in assignments]
 
 
 def _resume(args: argparse.Namespace) -> int:
@@ -360,6 +423,47 @@ def _resume(args: argparse.Namespace) -> int:
         restarted = _resume_one(run_dir, args.config)
         print(f"{run_dir}: {', '.join(restarted) if restarted else 'nothing to restart'}")
     return 0
+
+
+def _wait(args: argparse.Namespace) -> int:
+    from .recovery import load_run_state
+
+    root = Path(args.run_dir).resolve()
+    deadline = time.monotonic() + args.timeout if args.timeout else None
+    previous = ""
+    while True:
+        restarted = _resume_one(root, args.config)
+        state = load_run_state(root)
+        summary = ", ".join(
+            f"{task_id}={task.status}" for task_id, task in sorted(state.tasks.items())
+        )
+        if summary != previous:
+            print(summary, flush=True)
+            previous = summary
+        if state.status == "completed":
+            return 0
+        if state.status in {"failed", "blocked"}:
+            return 1
+        if deadline is not None and time.monotonic() >= deadline:
+            print("wait timeout reached", file=sys.stderr)
+            return 1
+        if not restarted:
+            time.sleep(args.interval)
+
+
+def _deliver(args: argparse.Namespace) -> int:
+    from .delivery import deliver
+
+    config = load_config(args.config)
+    commands = args.command or list(config.project.verify)
+    report = deliver(
+        args.run_dir,
+        config.project.repo,
+        commands,
+        apply=args.apply,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["status"] == "completed" else 1
 
 
 def _workers(args: argparse.Namespace) -> int:
@@ -571,6 +675,14 @@ def parser() -> argparse.ArgumentParser:
     resume.add_argument("--root", default=".ai-code-factory/runs")
     resume.add_argument("--config", default="factory.yaml")
     resume.set_defaults(func=_resume)
+    wait_for_run = commands.add_parser(
+        "wait", help="advance dependencies and wait for a terminal run state"
+    )
+    wait_for_run.add_argument("--run-dir", required=True)
+    wait_for_run.add_argument("--config", default="factory.yaml")
+    wait_for_run.add_argument("--interval", type=float, default=2.0)
+    wait_for_run.add_argument("--timeout", type=float)
+    wait_for_run.set_defaults(func=_wait)
     make = commands.add_parser("prepare", help="create worktrees and task documents")
     make.add_argument("--repo")
     make.add_argument("--tasks")
@@ -626,6 +738,18 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--config", default="factory.yaml")
     check.add_argument("--command", action="append")
     check.set_defaults(func=_verify)
+    deliver_command = commands.add_parser(
+        "deliver", help="safely integrate, verify, and record the final delivery"
+    )
+    deliver_command.add_argument("--run-dir", required=True)
+    deliver_command.add_argument("--config", default="factory.yaml")
+    deliver_command.add_argument("--command", action="append")
+    deliver_command.add_argument(
+        "--apply",
+        action="store_true",
+        help="fast-forward the clean project worktree after verification",
+    )
+    deliver_command.set_defaults(func=_deliver)
     monitor = commands.add_parser("monitor", help="open the native run monitor")
     monitor_target = monitor.add_mutually_exclusive_group()
     monitor_target.add_argument("--repo")

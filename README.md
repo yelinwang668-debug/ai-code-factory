@@ -78,7 +78,7 @@ task split, wait for my worker-count confirmation, and then start coding.
   supervision, logs, recovery, integration, and verification.
 - A terminal `watch` view, native desktop monitor, and read-only Web Dashboard.
 
-## v0.3 quick start
+## v0.4 quick start
 
 ```bash
 # Small task: create a one-worker plan
@@ -88,11 +88,18 @@ aicf plan --fast --request "Fix the login button color"
 aicf plan --parallel --request "Implement user login" \
   --tasks tasks.json --output user-login.plan.json
 aicf run user-login.plan.json --config factory.yaml
-aicf watch --run-dir .ai-code-factory/runs/user-login
 
-# Resume only unfinished tasks with satisfied dependencies
-aicf resume --run-dir .ai-code-factory/runs/user-login \
+# Advance dependencies, apply bounded retries, and wait for completion
+aicf wait --run-dir .ai-code-factory/runs/user-login \
   --config factory.yaml
+
+# Integrate and run project.verify in an isolated delivery worktree
+aicf deliver --run-dir .ai-code-factory/runs/user-login \
+  --config factory.yaml
+
+# After confirmation, fast-forward the clean project from the verified delivery
+aicf deliver --run-dir .ai-code-factory/runs/user-login \
+  --config factory.yaml --apply
 
 # Open a visible terminal progress window (no browser)
 aicf monitor --run-dir .ai-code-factory/runs/user-login --terminal
@@ -180,14 +187,24 @@ AI Code Factory never requires credentials in task files or repositories.
 Use existing CLI logins, environment variables, and SSH keys. See
 [SECURITY.md](SECURITY.md).
 
+## v0.4 safe delivery loop
+
+- Queue tasks when there are fewer workers than ready tasks.
+- Merge completed dependency code before a downstream worker starts.
+- Bound interrupted-worker recovery with `execution.max_attempts`.
+- Use `aicf wait` to advance the dependency graph to a terminal state.
+- Validate candidate ancestry and actual write sets before integration.
+- Integrate and verify in an isolated delivery worktree.
+- Leave the main project untouched on conflicts or failed verification.
+- Persist the final commit and verification evidence in `DELIVERY.json`.
+
 ## Scope
 
-Version 0.3.2 adds durable systemd workers, strict Result v2 validation, a
-visible terminal monitor, and reliable single-instance window activation to
-Plan v1, Task/Result v2, dependency validation, prompt transformers, and
-durable resumable run state to the v0.2 execution and visibility foundation.
-It intentionally does not include quota scheduling or automatic conflict
-resolution.
+Version 0.4.0 completes the practical path from parallel execution to bounded
+recovery, dependency-aware scheduling, isolated integration, project
+verification, and a durable delivery record. It stays lightweight and does
+not include quota scheduling, semantic conflict resolution, or secret
+custody.
 
 See the real dogfooding report:
 [Building AI Code Factory with AI Code Factory](docs/case-study-v0.2-live-build.en.md).

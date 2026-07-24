@@ -130,6 +130,15 @@ aicf resume --run-dir <run-dir> --config factory.yaml
 只恢复未完成且依赖已经完成的任务，不重复启动已有有效
 `RESULT.json` 和 candidate commit 的任务。
 
+需要让依赖任务自动接续并等待整个 Run 结束时使用：
+
+```bash
+aicf wait --run-dir <run-dir> --config factory.yaml
+```
+
+它会把已完成依赖合入下游员工的 worktree 后再启动任务。员工意外中断时只按
+`execution.max_attempts` 有限重试，不无限循环。
+
 本地 CLI 员工默认由 systemd transient unit 托管；主控命令退出后员工继续运行。
 `prepare/run` 会把 `.ai-code-factory/` 加入仓库本地 `.git/info/exclude`，不修改
 项目的 `.gitignore`。
@@ -138,9 +147,24 @@ aicf resume --run-dir <run-dir> --config factory.yaml
 
 ## 5. 集成与交付
 
-主控逐个检查候选提交的实际 diff，然后在集成分支执行 `git cherry-pick <candidate_commit>`。发生冲突时由主控解决；不要让员工共同编辑集成目录。
+员工全部完成后，优先使用安全交付命令：
 
-合并后执行项目已有的最小验证：
+```bash
+aicf deliver --run-dir <run-dir> --config factory.yaml
+```
+
+它会检查候选 commit、实际写集和任务启动基线，在独立 delivery worktree 中按依赖顺序
+集成，并执行 `project.verify`。成功后生成 `<run-dir>/DELIVERY.json`。确认需要把结果
+快进当前项目且项目仍位于原始 base commit 时使用：
+
+```bash
+aicf deliver --run-dir <run-dir> --config factory.yaml --apply
+```
+
+发生冲突或验证失败时不会修改主项目 worktree。需要人工处理时保留 delivery worktree。
+旧的 `integrate`、`verify` 命令继续兼容手动流程。
+
+默认最小验证：
 
 1. 构建或启动命令能成功。
 2. 与改动直接相关的测试通过。

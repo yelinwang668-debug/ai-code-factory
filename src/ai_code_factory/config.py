@@ -17,6 +17,7 @@ project:
   verify: []
 execution:
   max_concurrency: 4
+  max_attempts: 2
 workers:
   - name: codex-local
     runtime: codex
@@ -36,6 +37,7 @@ class ProjectConfig:
 @dataclass(frozen=True)
 class ExecutionConfig:
     max_concurrency: int = 4
+    max_attempts: int = 2
     logs_dir: Path | None = None
 
 
@@ -170,6 +172,13 @@ def parse_config(data: dict[str, Any], *, base_dir: Path = Path(".")) -> Factory
     concurrency = execution.get("max_concurrency", 4)
     if not isinstance(concurrency, int) or isinstance(concurrency, bool) or concurrency < 1:
         raise ValueError("execution.max_concurrency must be a positive integer")
+    max_attempts = execution.get("max_attempts", 2)
+    if (
+        not isinstance(max_attempts, int)
+        or isinstance(max_attempts, bool)
+        or max_attempts < 1
+    ):
+        raise ValueError("execution.max_attempts must be a positive integer")
     logs_value = execution.get("logs_dir")
     if logs_value is not None and not isinstance(logs_value, str):
         raise ValueError("execution.logs_dir must be a string")
@@ -205,7 +214,11 @@ def parse_config(data: dict[str, Any], *, base_dir: Path = Path(".")) -> Factory
         names.add(name)
     return FactoryConfig(
         ProjectConfig(repo.resolve(), verify),
-        ExecutionConfig(concurrency, logs_dir.resolve() if logs_dir else None),
+        ExecutionConfig(
+            concurrency,
+            max_attempts,
+            logs_dir.resolve() if logs_dir else None,
+        ),
         tuple(workers),
     )
 

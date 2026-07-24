@@ -35,6 +35,7 @@ class TaskState:
     attempt: int = 0
     pid: int | None = None
     branch: str = ""
+    launch_base: str = ""
     last_event: str = ""
 
     @classmethod
@@ -52,7 +53,7 @@ class TaskState:
             not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0
         ):
             raise ValueError("task pid must be a positive integer or null")
-        for key in ("worker", "branch", "last_event"):
+        for key in ("worker", "branch", "launch_base", "last_event"):
             item = value.get(key, None if key == "worker" else "")
             if item is not None and not isinstance(item, str):
                 raise ValueError(f"task {key} must be a string")
@@ -62,6 +63,7 @@ class TaskState:
             attempt=attempt,
             pid=pid,
             branch=value.get("branch", ""),
+            launch_base=value.get("launch_base", ""),
             last_event=value.get("last_event", ""),
         )
 

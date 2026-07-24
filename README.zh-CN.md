@@ -76,7 +76,7 @@ ln -s "$(pwd)/skill/ai-code-factory" \
 - 仅依赖 Python 标准库的 `aicf` CLI，支持任务准备、进程守护、日志、恢复、集成和验证。
 - `aicf watch` 终端面板、原生桌面监控窗口和只读 Web Dashboard。
 
-## v0.3 快速使用
+## v0.4 快速使用
 
 ```bash
 # 小任务：生成单员工计划
@@ -86,11 +86,18 @@ aicf plan --fast --request "修复登录按钮颜色"
 aicf plan --parallel --request "实现用户登录" \
   --tasks tasks.json --output user-login.plan.json
 aicf run user-login.plan.json --config factory.yaml
-aicf watch --run-dir .ai-code-factory/runs/user-login
 
-# 中断后只恢复未完成且依赖已满足的任务
-aicf resume --run-dir .ai-code-factory/runs/user-login \
+# 自动推进依赖、有限重试并等待全部员工结束
+aicf wait --run-dir .ai-code-factory/runs/user-login \
   --config factory.yaml
+
+# 在隔离 delivery 分支集成并运行 project.verify
+aicf deliver --run-dir .ai-code-factory/runs/user-login \
+  --config factory.yaml
+
+# 确认结果后，将已验证 delivery 快进当前干净项目
+aicf deliver --run-dir .ai-code-factory/runs/user-login \
+  --config factory.yaml --apply
 
 # Ubuntu 桌面直接打开可见终端进度窗口（无需浏览器）
 aicf monitor --run-dir .ai-code-factory/runs/user-login --terminal
@@ -175,9 +182,21 @@ ssh -L 8787:127.0.0.1:8787 ubuntu-worker
 
 AI Code Factory 不要求把凭据写入任务文件或仓库。请使用 CLI 已有登录状态、环境变量和 SSH Key。详情见 [SECURITY.md](SECURITY.md)。
 
+## v0.4 安全交付闭环
+
+- 员工少于任务数时自动排队，不再要求一次提供同等数量员工。
+- 下游任务启动前自动取得已完成依赖的代码。
+- `execution.max_attempts` 限制意外中断后的恢复次数。
+- `aicf wait` 自动推进依赖并等待最终状态。
+- `aicf deliver` 验证候选来源和实际写集，在隔离 worktree 集成。
+- 项目验证失败或 cherry-pick 冲突时不修改主项目。
+- `DELIVERY.json` 保存最终 commit、验证命令、集成分支和交付状态。
+
 ## 当前范围
 
-v0.3.2 在 v0.3 的 Plan/Task/Result、worktree、恢复与监控基础上，补充 systemd 持久员工、严格 Result v2 校验、可见终端窗口和可靠的单实例置前。额度调度、自动冲突解决和密钥托管仍不属于当前范围。
+v0.4.0 在 v0.3.2 的持久员工、严格 Result、恢复与可视化基础上，补齐从任务执行到
+安全集成、运行验证和最终交付记录的闭环。它仍保持轻量，不包含额度调度、自动解决
+语义冲突或密钥托管。
 
 真实实战报告：[使用 AI Code Factory 开发 AI Code Factory](docs/case-study-v0.2-live-build.md)。
 

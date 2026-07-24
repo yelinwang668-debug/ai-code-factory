@@ -1,4 +1,5 @@
-import argparse
+import json
+import subprocess
 import sys
 import types
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ import pytest
 
 from ai_code_factory import cli
 from ai_code_factory.cli import main, parser
+from ai_code_factory.recovery import RunState, TaskState
 
 
 def test_parser_exposes_v03_commands():
@@ -78,6 +80,104 @@ def test_write_runtime_prompt_uses_selected_transformer(tmp_path, monkeypatch):
     cli._write_runtime_prompt(tmp_path, "api", task, worker)
 
     assert task_file.read_text() == f"api:{result_file}"
+
+
+def test_prepare_launch_base_merges_completed_dependencies(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "test@example.invalid"],
+        check=True,
+    )
+    (repo / "base.txt").write_text("base\n")
+    subprocess.run(["git", "-C", str(repo), "add", "base.txt"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
+    base = subprocess.check_output(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+    ).strip()
+    dep = tmp_path / "dep"
+    downstream = tmp_path / "downstream"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "-qb", "dep", str(dep), base],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "worktree",
+            "add",
+            "-qb",
+            "downstream",
+            str(downstream),
+            base,
+        ],
+        check=True,
+    )
+    (dep / "dependency.txt").write_text("ready\n")
+    subprocess.run(["git", "-C", str(dep), "add", "dependency.txt"], check=True)
+    subprocess.run(["git", "-C", str(dep), "commit", "-qm", "dependency"], check=True)
+    candidate = subprocess.check_output(
+        ["git", "-C", str(dep), "rev-parse", "HEAD"], text=True
+    ).strip()
+    run = tmp_path / "run"
+    (run / "dep").mkdir(parents=True)
+    (run / "downstream").mkdir()
+    result = run / "dep" / "RESULT.json"
+    result.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "task_id": "dep",
+                "status": "completed",
+                "summary": "done",
+                "candidate_commit": candidate,
+                "changed_files": ["dependency.txt"],
+                "verification": [],
+                "risks": [],
+            }
+        )
+    )
+    (run / "manifest.json").write_text(
+        json.dumps(
+            {
+                "tasks": [
+                    {
+                        "id": "dep",
+                        "worktree": str(dep),
+                        "task_file": str(run / "dep" / "TASK.md"),
+                        "result_file": str(result),
+                    },
+                    {
+                        "id": "downstream",
+                        "worktree": str(downstream),
+                        "task_file": str(run / "downstream" / "TASK.md"),
+                        "result_file": str(run / "downstream" / "RESULT.json"),
+                    },
+                ]
+            }
+        )
+    )
+    state = RunState(
+        "run",
+        "plan.json",
+        base,
+        tasks={
+            "dep": TaskState(status="completed", launch_base=base),
+            "downstream": TaskState(status="prepared"),
+        },
+    )
+    task = types.SimpleNamespace(id="downstream", depends_on=("dep",))
+
+    launch_base = cli._prepare_launch_base(run, "downstream", task, state)
+
+    assert (downstream / "dependency.txt").read_text() == "ready\n"
+    assert launch_base == subprocess.check_output(
+        ["git", "-C", str(downstream), "rev-parse", "HEAD"], text=True
+    ).strip()
 
 
 def test_plan_uses_planning_api_for_fast_scaffold(tmp_path, monkeypatch, capsys):

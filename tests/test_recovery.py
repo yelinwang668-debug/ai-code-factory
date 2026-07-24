@@ -23,11 +23,15 @@ def test_atomic_round_trip_and_derived_status(tmp_path: Path) -> None:
         "run-1",
         "/tmp/plan.json",
         "abc",
-        tasks={"a": TaskState(status="completed"), "b": TaskState(status="running", pid=4)},
+        tasks={
+            "a": TaskState(status="completed", launch_base="base-a"),
+            "b": TaskState(status="running", pid=4),
+        },
     )
     target = save_run_state(tmp_path, state)
     assert target == tmp_path / "state.json"
     assert load_run_state(tmp_path).status == "running"
+    assert load_run_state(tmp_path).tasks["a"].launch_base == "base-a"
     assert not list(tmp_path.glob(".*.tmp"))
     assert derive_run_status({"a": {"status": "failed"}, "b": {"status": "pending"}}) == "failed"
 

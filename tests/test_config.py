@@ -30,6 +30,7 @@ workers:
     assert config.project.repo == (tmp_path / "repo").resolve()
     assert config.project.verify == ("pytest -q",)
     assert config.execution.max_concurrency == 2
+    assert config.execution.max_attempts == 2
     assert config.workers[0].name == "codex-local"
     assert config.workers[0].capabilities == ("python", "backend")
 
@@ -59,6 +60,16 @@ def test_validation_rejects_duplicate_workers(tmp_path):
         "  - name: same\n    runtime: claude-code\n"
     )
     with pytest.raises(ValueError, match="duplicate worker"):
+        load_config(path)
+
+
+def test_execution_rejects_invalid_max_attempts(tmp_path):
+    path = tmp_path / "factory.yaml"
+    path.write_text(
+        "project:\n  repo: .\nexecution:\n  max_attempts: 0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="max_attempts"):
         load_config(path)
 
 
