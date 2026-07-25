@@ -267,6 +267,7 @@ class Supervisor:
             "--user",
             f"--unit={unit}",
             "--collect",
+            f"--setenv=PATH={os.environ.get('PATH', os.defpath)}",
             f"--property=WorkingDirectory={task.worktree}",
             f"--property=StandardOutput=append:{log_file}",
             f"--property=StandardError=append:{log_file}",

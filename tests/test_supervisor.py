@@ -149,5 +149,6 @@ def test_persistent_worker_uses_systemd_transient_unit(
     assert record.status == "running"
     assert "systemd transient" in record.message
     assert calls[1][0][0:2] == ["systemd-run", "--user"]
+    assert any(item.startswith("--setenv=PATH=") for item in calls[1][0])
     assert "--collect" in calls[1][0]
     assert calls[1][0][-len(durable.command):] == list(durable.command)
