@@ -466,6 +466,107 @@ def _deliver(args: argparse.Namespace) -> int:
     return 0 if report["status"] == "completed" else 1
 
 
+def _remote_arguments(args: argparse.Namespace, operation: str) -> list[str]:
+    config = ["--config", args.config]
+    if operation == "doctor":
+        return ["doctor", *config]
+    if operation == "run":
+        result = ["run", args.plan, *config]
+        for assignment in args.assign:
+            result.extend(("--assign", assignment))
+        return result
+    if operation == "status":
+        return ["status", "--run-dir", args.run_dir]
+    if operation == "logs":
+        return [
+            "logs",
+            "--run-dir",
+            args.run_dir,
+            "--worker",
+            args.worker,
+            "--lines",
+            str(args.lines),
+        ]
+    if operation == "resume":
+        return ["resume", "--run-dir", args.run_dir, *config]
+    if operation == "wait":
+        result = [
+            "wait",
+            "--run-dir",
+            args.run_dir,
+            *config,
+            "--interval",
+            str(args.interval),
+        ]
+        if args.timeout is not None:
+            result.extend(("--timeout", str(args.timeout)))
+        return result
+    if operation == "deliver":
+        result = ["deliver", "--run-dir", args.run_dir, *config]
+        for command in args.verify_command:
+            result.extend(("--command", command))
+        if args.apply:
+            result.append("--apply")
+        return result
+    raise ValueError(f"unknown remote operation: {operation}")
+
+
+def _remote(args: argparse.Namespace) -> int:
+    from .remote import RemoteController, print_captured, remote_run_dir
+
+    controller = RemoteController(
+        args.host,
+        args.repo,
+        aicf=args.aicf,
+        executable=args.ssh,
+    )
+    if args.remote_command != "flow":
+        capture = args.remote_command == "run"
+        result = controller.run(
+            _remote_arguments(args, args.remote_command),
+            capture_output=capture,
+        )
+        if capture:
+            print_captured(result)
+        return result.exit_code
+
+    doctor = controller.run(["doctor", "--config", args.config])
+    if doctor.exit_code:
+        return doctor.exit_code
+    run_args = ["run", args.plan, "--config", args.config]
+    for assignment in args.assign:
+        run_args.extend(("--assign", assignment))
+    started = controller.run(run_args, capture_output=True)
+    print_captured(started)
+    run_dir = remote_run_dir(started)
+    wait_args = [
+        "wait",
+        "--run-dir",
+        run_dir,
+        "--config",
+        args.config,
+        "--interval",
+        str(args.interval),
+    ]
+    if args.timeout is not None:
+        wait_args.extend(("--timeout", str(args.timeout)))
+    waited = controller.run(wait_args)
+    if waited.exit_code:
+        return waited.exit_code
+    delivery = [
+        "deliver",
+        "--run-dir",
+        run_dir,
+        "--config",
+        args.config,
+    ]
+    for command in args.verify_command:
+        delivery.extend(("--command", command))
+    if args.apply:
+        delivery.append("--apply")
+    return controller.run(delivery).exit_code
+
+
 def _workers(args: argparse.Namespace) -> int:
     supervisor = _supervisor(args.run_dir, args.max_concurrency)
     supervisor.reap()
@@ -750,6 +851,78 @@ def parser() -> argparse.ArgumentParser:
         help="fast-forward the clean project worktree after verification",
     )
     deliver_command.set_defaults(func=_deliver)
+    remote = commands.add_parser(
+        "remote", help="control an always-on Linux factory through an SSH alias"
+    )
+    remote.add_argument("host", help="configured OpenSSH host alias")
+    remote.add_argument("--repo", required=True, help="absolute repository path on Linux")
+    remote.add_argument(
+        "--aicf",
+        default="aicf",
+        help="aicf executable name or absolute path on Linux",
+    )
+    remote.add_argument("--ssh", default="ssh", help=argparse.SUPPRESS)
+    remote_commands = remote.add_subparsers(dest="remote_command", required=True)
+
+    remote_doctor = remote_commands.add_parser("doctor")
+    remote_doctor.add_argument("--config", default="factory.yaml")
+    remote_doctor.set_defaults(func=_remote)
+
+    def add_remote_run_options(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--plan", required=True, help="plan path already on Linux")
+        command.add_argument("--config", default="factory.yaml")
+        command.add_argument("--assign", action="append", default=[])
+
+    remote_run = remote_commands.add_parser("run")
+    add_remote_run_options(remote_run)
+    remote_run.set_defaults(func=_remote)
+
+    remote_status = remote_commands.add_parser("status")
+    remote_status.add_argument("--run-dir", required=True)
+    remote_status.set_defaults(func=_remote, config="factory.yaml")
+
+    remote_logs = remote_commands.add_parser("logs")
+    remote_logs.add_argument("--run-dir", required=True)
+    remote_logs.add_argument("--worker", required=True)
+    remote_logs.add_argument("--lines", type=int, default=80)
+    remote_logs.set_defaults(func=_remote, config="factory.yaml")
+
+    remote_resume = remote_commands.add_parser("resume")
+    remote_resume.add_argument("--run-dir", required=True)
+    remote_resume.add_argument("--config", default="factory.yaml")
+    remote_resume.set_defaults(func=_remote)
+
+    def add_remote_wait_options(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--run-dir", required=True)
+        command.add_argument("--config", default="factory.yaml")
+        command.add_argument("--interval", type=float, default=2.0)
+        command.add_argument("--timeout", type=float)
+
+    remote_wait = remote_commands.add_parser("wait")
+    add_remote_wait_options(remote_wait)
+    remote_wait.set_defaults(func=_remote)
+
+    def add_remote_delivery_options(
+        command: argparse.ArgumentParser, *, include_config: bool = True
+    ) -> None:
+        if include_config:
+            command.add_argument("--config", default="factory.yaml")
+        command.add_argument("--command", dest="verify_command", action="append", default=[])
+        command.add_argument("--apply", action="store_true")
+
+    remote_deliver = remote_commands.add_parser("deliver")
+    remote_deliver.add_argument("--run-dir", required=True)
+    add_remote_delivery_options(remote_deliver)
+    remote_deliver.set_defaults(func=_remote)
+
+    remote_flow = remote_commands.add_parser(
+        "flow", help="doctor, run, wait, and deliver one existing Linux plan"
+    )
+    add_remote_run_options(remote_flow)
+    remote_flow.add_argument("--interval", type=float, default=2.0)
+    remote_flow.add_argument("--timeout", type=float)
+    add_remote_delivery_options(remote_flow, include_config=False)
+    remote_flow.set_defaults(func=_remote)
     monitor = commands.add_parser("monitor", help="open the native run monitor")
     monitor_target = monitor.add_mutually_exclusive_group()
     monitor_target.add_argument("--repo")

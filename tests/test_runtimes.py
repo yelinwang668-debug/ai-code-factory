@@ -52,7 +52,12 @@ def test_codex_allows_linked_worktree_git_metadata(task: TaskSpec) -> None:
         WorkerSpec(name="worker", runtime="codex"), task
     )
 
-    assert command[-3:-1] == ("--add-dir", str(common.resolve()))
+    assert command[-5:-1] == (
+        "--add-dir",
+        str(common.resolve()),
+        "--add-dir",
+        str(git_dir.resolve()),
+    )
 
 
 def test_claude_arguments_are_owned_by_adapter(task: TaskSpec) -> None:

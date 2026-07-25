@@ -78,7 +78,7 @@ task split, wait for my worker-count confirmation, and then start coding.
   supervision, logs, recovery, integration, and verification.
 - A terminal `watch` view, native desktop monitor, and read-only Web Dashboard.
 
-## v0.4 quick start
+## v0.4.1 quick start
 
 ```bash
 # Small task: create a one-worker plan
@@ -107,6 +107,36 @@ aicf monitor --run-dir .ai-code-factory/runs/user-login --terminal
 aicf monitor --run-dir .ai-code-factory/runs/user-login
 aicf monitor --run-dir .ai-code-factory/runs/user-login --detach
 ```
+
+## Windows master → Linux factory
+
+Keep the repository, plan, `factory.yaml`, agent logins, and environment
+variables on the always-on Linux worker. Configure a normal OpenSSH host alias
+on Windows, then run the complete doctor → run → wait → deliver loop:
+
+```powershell
+aicf remote ubuntu-worker --repo /srv/projects/my-app flow `
+  --plan plans/release.plan.json
+```
+
+The plan path already exists on Linux. Use `--aicf
+/absolute/path/to/aicf` if non-interactive SSH does not inherit the expected
+`PATH`. Individual operations are available without handwritten SSH strings:
+
+```powershell
+aicf remote ubuntu-worker --repo /srv/projects/my-app doctor
+aicf remote ubuntu-worker --repo /srv/projects/my-app status --run-dir /srv/projects/my-app/.ai-code-factory/runs/release
+aicf remote ubuntu-worker --repo /srv/projects/my-app logs --run-dir /srv/projects/my-app/.ai-code-factory/runs/release --worker codex-local
+aicf remote ubuntu-worker --repo /srv/projects/my-app wait --run-dir /srv/projects/my-app/.ai-code-factory/runs/release
+aicf remote ubuntu-worker --repo /srv/projects/my-app deliver --run-dir /srv/projects/my-app/.ai-code-factory/runs/release
+```
+
+See [`examples/windows-remote.ps1`](examples/windows-remote.ps1). SSH disconnects
+do not stop workers because Linux launches them in user systemd transient
+units. After an Ubuntu reboot, reconnect and run `remote resume`, then `wait`
+and `deliver`; run state, worktrees, logs, and commits remain on disk. The
+workflow uses the configured SSH alias/key and never stores passwords or
+private keys.
 
 ## v0.2-compatible commands
 
@@ -200,7 +230,8 @@ Use existing CLI logins, environment variables, and SSH keys. See
 
 ## Scope
 
-Version 0.4.0 completes the practical path from parallel execution to bounded
+Version 0.4.1 adds the short Windows-to-Linux SSH control path while preserving
+the practical path from parallel execution to bounded
 recovery, dependency-aware scheduling, isolated integration, project
 verification, and a durable delivery record. It stays lightweight and does
 not include quota scheduling, semantic conflict resolution, or secret
@@ -212,6 +243,8 @@ See the real dogfooding report:
 [Building v0.3 with v0.2](docs/case-study-v0.3-dogfooding.md).
 
 [Hardening v0.3.2 through a real M1–M3 audit](docs/case-study-v0.3.2-audit-hardening.md).
+
+[Windows-to-Linux lessons from three real projects](docs/case-study-v0.4.1-windows-linux-remote.md).
 
 ## Contributing
 

@@ -76,7 +76,7 @@ ln -s "$(pwd)/skill/ai-code-factory" \
 - 仅依赖 Python 标准库的 `aicf` CLI，支持任务准备、进程守护、日志、恢复、集成和验证。
 - `aicf watch` 终端面板、原生桌面监控窗口和只读 Web Dashboard。
 
-## v0.4 快速使用
+## v0.4.1 快速使用
 
 ```bash
 # 小任务：生成单员工计划
@@ -106,6 +106,34 @@ aicf monitor --run-dir .ai-code-factory/runs/user-login
 # 后台启动；再次执行会唤醒现有单实例
 aicf monitor --run-dir .ai-code-factory/runs/user-login --detach
 ```
+
+## Windows 主控 → Linux 代码车间
+
+仓库、plan、`factory.yaml`、AI CLI 登录状态和环境变量保留在常开的 Linux Worker。
+Windows 配置普通 OpenSSH host alias 后，一条命令完成
+`doctor → run → wait → deliver`：
+
+```powershell
+aicf remote ubuntu-worker --repo /srv/projects/my-app flow `
+  --plan plans/release.plan.json
+```
+
+plan 参数是 Linux 上已经上传或已存在的路径。若非交互 SSH 的 `PATH` 找不到
+`aicf`，增加 `--aicf /absolute/path/to/aicf`。状态、日志和各阶段也可以单独执行：
+
+```powershell
+aicf remote ubuntu-worker --repo /srv/projects/my-app doctor
+aicf remote ubuntu-worker --repo /srv/projects/my-app status --run-dir /srv/projects/my-app/.ai-code-factory/runs/release
+aicf remote ubuntu-worker --repo /srv/projects/my-app logs --run-dir /srv/projects/my-app/.ai-code-factory/runs/release --worker codex-local
+aicf remote ubuntu-worker --repo /srv/projects/my-app wait --run-dir /srv/projects/my-app/.ai-code-factory/runs/release
+aicf remote ubuntu-worker --repo /srv/projects/my-app deliver --run-dir /srv/projects/my-app/.ai-code-factory/runs/release
+```
+
+可直接复用 [`examples/windows-remote.ps1`](examples/windows-remote.ps1)。
+Linux 端员工由 user systemd transient unit 托管，所以 SSH 断开不会终止员工。
+Ubuntu 重启后，重新连接并依次执行 `remote resume`、`wait`、`deliver`；run state、
+worktree、日志和提交仍保留在磁盘。整个流程只使用已配置的 SSH alias/key，不保存
+密码或私钥。
 
 ## v0.2 兼容命令
 
@@ -194,7 +222,8 @@ AI Code Factory 不要求把凭据写入任务文件或仓库。请使用 CLI �
 
 ## 当前范围
 
-v0.4.0 在 v0.3.2 的持久员工、严格 Result、恢复与可视化基础上，补齐从任务执行到
+v0.4.1 在 v0.4 交付闭环上增加简短的 Windows → Linux SSH 控制入口，并继续保留
+持久员工、严格 Result、恢复与可视化能力，补齐从任务执行到
 安全集成、运行验证和最终交付记录的闭环。它仍保持轻量，不包含额度调度、自动解决
 语义冲突或密钥托管。
 
@@ -203,6 +232,8 @@ v0.4.0 在 v0.3.2 的持久员工、严格 Result、恢复与可视化基础上�
 v0.3 实战报告：[使用 v0.2 开发 v0.3](docs/case-study-v0.3-dogfooding.md)。
 
 v0.3.2 实战报告：[M1–M3 审计推动可靠性修复](docs/case-study-v0.3.2-audit-hardening.md)。
+
+v0.4.1 实战报告：[三个真实项目补齐 Windows → Linux 远程闭环](docs/case-study-v0.4.1-windows-linux-remote.md)。
 
 ## 参与项目
 

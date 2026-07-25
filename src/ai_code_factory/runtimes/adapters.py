@@ -14,17 +14,17 @@ def _task_prompt(task_file: Path) -> str:
     return f"请完整读取并执行任务文档：{task_file}"
 
 
-def _linked_worktree_git_dir(worktree: Path) -> Path | None:
+def _linked_worktree_git_dirs(worktree: Path) -> tuple[Path, ...]:
     marker = worktree / ".git"
     if not marker.is_file():
-        return None
+        return ()
     prefix = "gitdir:"
     try:
         value = marker.read_text(encoding="utf-8").strip()
     except OSError:
-        return None
+        return ()
     if not value.lower().startswith(prefix):
-        return None
+        return ()
     git_dir = Path(value[len(prefix) :].strip())
     if not git_dir.is_absolute():
         git_dir = marker.parent / git_dir
@@ -32,11 +32,18 @@ def _linked_worktree_git_dir(worktree: Path) -> Path | None:
     try:
         common_value = common_marker.read_text(encoding="utf-8").strip()
     except OSError:
-        return git_dir.resolve()
+        return (git_dir.resolve(),)
     common_dir = Path(common_value)
     if not common_dir.is_absolute():
         common_dir = git_dir / common_dir
-    return common_dir.resolve()
+    resolved_git_dir = git_dir.resolve()
+    resolved_common_dir = common_dir.resolve()
+    if resolved_git_dir == resolved_common_dir:
+        return (resolved_git_dir,)
+    # Codex resolves the linked-worktree marker and otherwise mounts this
+    # per-worktree directory read-only even when the common .git directory is
+    # writable. Both paths are required for index.lock plus refs/objects.
+    return (resolved_common_dir, resolved_git_dir)
 
 
 class RuntimeAdapter(Protocol):
@@ -61,8 +68,7 @@ class CodexAdapter:
             "--add-dir",
             str(task.result_file.parent),
         ]
-        git_dir = _linked_worktree_git_dir(task.worktree)
-        if git_dir is not None:
+        for git_dir in _linked_worktree_git_dirs(task.worktree):
             command.extend(("--add-dir", str(git_dir)))
         if worker.model:
             command.extend(("--model", worker.model))

@@ -84,6 +84,25 @@ aicf start --run-dir <run-dir> --task <task-id> \
 
 可并行启动，但不要超过用户确认的数量。SSH 模式下，先确认远端路径、Git 仓库和 CLI 均存在。
 
+### Windows 主控一键控制常开 Linux
+
+plan 和 `factory.yaml` 已上传或已存在于 Linux 仓库时，Windows 使用已配置的
+OpenSSH host alias 直接执行完整闭环：
+
+```powershell
+aicf remote ubuntu-worker --repo /srv/projects/app flow `
+  --plan plans/release.plan.json
+```
+
+该入口依次运行 `doctor`、`run`、`wait` 和 `deliver`。也可将 `flow` 换成
+`doctor`、`run`、`status`、`logs`、`resume`、`wait` 或 `deliver` 单独控制。
+非交互 SSH 找不到命令时使用 `--aicf /absolute/path/to/aicf`。参数由 argv 和
+统一远端引用构造，不让用户拼长串 SSH 命令；只使用 SSH alias/key，不保存密码或私钥。
+
+SSH 断开不会终止 systemd transient unit 中的员工。Ubuntu 重启后 unit 不会自动
+回来，但 run state、worktree、日志和提交仍在；重新登录后执行 `remote resume`，
+再执行 `wait` 和 `deliver`。恢复仍受 `execution.max_attempts` 限制。
+
 要求员工完成后：
 
 1. 运行任务文档中的验证命令。
