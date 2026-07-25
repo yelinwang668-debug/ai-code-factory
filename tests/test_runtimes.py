@@ -40,6 +40,21 @@ def test_codex_command_references_task_and_supports_model(task: TaskSpec) -> Non
     )
 
 
+def test_codex_allows_linked_worktree_git_metadata(task: TaskSpec) -> None:
+    common = task.worktree.parent / "repo" / ".git"
+    git_dir = common / "worktrees" / "api"
+    git_dir.mkdir(parents=True)
+    (git_dir / "commondir").write_text("../..\n", encoding="utf-8")
+    task.worktree.mkdir(parents=True)
+    (task.worktree / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+
+    command = CodexAdapter().build_command(
+        WorkerSpec(name="worker", runtime="codex"), task
+    )
+
+    assert command[-3:-1] == ("--add-dir", str(common.resolve()))
+
+
 def test_claude_arguments_are_owned_by_adapter(task: TaskSpec) -> None:
     command = ClaudeCodeAdapter().build_command(
         WorkerSpec(name="worker", runtime="claude-code", model="sonnet"), task

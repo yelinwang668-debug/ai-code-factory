@@ -14,6 +14,31 @@ def _task_prompt(task_file: Path) -> str:
     return f"请完整读取并执行任务文档：{task_file}"
 
 
+def _linked_worktree_git_dir(worktree: Path) -> Path | None:
+    marker = worktree / ".git"
+    if not marker.is_file():
+        return None
+    prefix = "gitdir:"
+    try:
+        value = marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not value.lower().startswith(prefix):
+        return None
+    git_dir = Path(value[len(prefix) :].strip())
+    if not git_dir.is_absolute():
+        git_dir = marker.parent / git_dir
+    common_marker = git_dir / "commondir"
+    try:
+        common_value = common_marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return git_dir.resolve()
+    common_dir = Path(common_value)
+    if not common_dir.is_absolute():
+        common_dir = git_dir / common_dir
+    return common_dir.resolve()
+
+
 class RuntimeAdapter(Protocol):
     """Interface implemented by runtime-specific command builders."""
 
@@ -36,6 +61,9 @@ class CodexAdapter:
             "--add-dir",
             str(task.result_file.parent),
         ]
+        git_dir = _linked_worktree_git_dir(task.worktree)
+        if git_dir is not None:
+            command.extend(("--add-dir", str(git_dir)))
         if worker.model:
             command.extend(("--model", worker.model))
         command.append(_task_prompt(task.task_file))
